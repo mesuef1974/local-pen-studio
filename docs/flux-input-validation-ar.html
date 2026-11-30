@@ -26,7 +26,7 @@ code{direction:ltr;unicode-bidi:isolate;font-size:.86em}a{color:var(--accent)}
 <tr><td><code>Origin</code> في <code>POST</code></td><td>الأصل المحلي نفسه، وإلا 403.</td></tr>
 <tr><td>المسارات</td><td>قائمة ثابتة للملفات ولنقاط <code>POST</code>؛ غيرها 404.</td></tr>
 <tr><td>نوع المحتوى والجسم</td><td><code>application/json</code>، وكائن JSON.</td></tr>
-<tr><td>حجم الجسم</td><td>22,000,000 بايت لـ<code>/api/import</code> و<code>/api/generate</code> و<code>/api/path-audit</code> و<code>/api/path-audit-target</code>، و9,000,000 للباقي.</td></tr>
+<tr><td>حجم الجسم</td><td>22,000,000 بايت لـ<code>/api/import</code> و<code>/api/path-audit</code> و<code>/api/path-audit-target</code>، و9,000,000 للباقي.</td></tr>
 <tr><td>الأرقام</td><td>منتهية، وليست قيمًا منطقية، وضمن المجال المذكور لكل حقل.</td></tr>
 <tr><td>مهلة المقبس</td><td>30 ثانية.</td></tr>
 <tr><td>التزامن</td><td>قفل معالجة واحد (429 عند الانشغال) للتوليد والتجهيز والمسارات والتدقيق وإزالة الخلفية. <code>/api/import</code> و<code>/api/editor</code> خارجه.</td></tr>
@@ -41,10 +41,11 @@ code{direction:ltr;unicode-bidi:isolate;font-size:.86em}a{color:var(--accent)}
 <tr><td><code>/api/editor</code></td><td>PNG وJPEG وWebP</td><td>6,000,000</td><td>حتى 4 ملايين بكسل</td></tr>
 <tr><td><code>/api/paths</code> (غير الدقيق)</td><td>PNG</td><td>6,000,000</td><td>حتى 4 ملايين بكسل</td></tr>
 <tr><td>التدقيق والوضع الدقيق <code>faithful</code></td><td>PNG وJPEG وWebP</td><td>6,000,000</td><td>حتى 4 ملايين بكسل، وأكبر ضلع 4096</td></tr>
-<tr><td><code>/api/generate</code></td><td>PNG وJPEG وWebP</td><td>6,000,000 للصورة، و12,000,000 لمجموع الصورة والمراجع</td><td>حتى 4 ملايين بكسل</td></tr>
+<tr><td>مهمة التوليد (<code>POST /api/jobs</code>)</td><td>PNG وJPEG وWebP</td><td>6,000,000 للصورة، و12,000,000 لمجموع الصورة والمراجع</td><td>حتى 4 ملايين بكسل</td></tr>
 </table>
 
-<h2>التوليد <code>/api/generate</code></h2>
+<h2>التوليد: مدخلات المهمة <code>POST /api/jobs</code></h2>
+<p>أُزيل المسار المباشر <code>/api/generate</code>؛ التوليد يمر بطابور خادم الحسابات، وخدمة FLUX تتحقق من المدخلات نفسها بالقواعد الآتية، والصور فيها مراجع <code>asset:&lt;sha256&gt;</code>.</p>
 <table>
 <tr><th>الحقل</th><th>القاعدة</th></tr>
 <tr><td>الحقول المقبولة</td><td><code>image, style, prompt, resolution, seed, mode, references, aspect, controls, preserve</code> فقط.</td></tr>

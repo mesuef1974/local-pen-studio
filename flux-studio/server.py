@@ -3,7 +3,7 @@
 import argparse, hashlib, http.client, json, logging, logging.handlers, sys, threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 DRAW = ROOT.parent / 'drawing-simulator'
@@ -167,9 +167,7 @@ TYPES = {
     '.ico': 'image/x-icon',
     '.webmanifest': 'application/manifest+json',
 }
-from generation import Jobs
-
-GENERATION = Jobs(GATE)
+import generation
 
 
 def content_type(kind):
@@ -282,10 +280,8 @@ class Handler(SimpleHTTPRequestHandler):
             )
             return
         if path == '/api/generation':
-            query = parse_qs(urlsplit(self.path).query)
-            self.reply(
-                200, GENERATION.status(job_id=query.get('job', [None])[0], summary=query.get('summary') == ['1'])
-            )
+            # Generation itself runs in the job worker (see masar-server/jobs); this only reports readiness.
+            self.reply(200, generation.status(GATE))
             return
         file = ASSETS.get(path)
         if not file or not file.is_file():
@@ -390,8 +386,6 @@ class Handler(SimpleHTTPRequestHandler):
             '/api/path-audit-target',
             '/api/editor',
             '/api/background',
-            '/api/generate',
-            '/api/generation/cancel',
             '/api/cut-piece',
         ]:
             self.refuse(404, 'غير موجود.')
@@ -399,11 +393,8 @@ class Handler(SimpleHTTPRequestHandler):
         size = None
         try:
             size = int(self.headers.get('Content-Length', '0'))
-            if self.headers.get_content_type() != 'application/json' or not 0 < size <= (
-                22_000_000
-                if path in ['/api/import', '/api/generate', '/api/path-audit', '/api/path-audit-target']
-                else 9_000_000
-            ):
+            limit = 22_000_000 if path in ['/api/import', '/api/path-audit', '/api/path-audit-target'] else 9_000_000
+            if self.headers.get_content_type() != 'application/json' or not 0 < size <= limit:
                 raise ValueError()
             raw = self.rfile.read(size)
             size = None
@@ -423,21 +414,6 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             self.close_connection = True
             return  # body shorter than declared or client gone
-        if path == '/api/generation/cancel':
-            # Only the page that holds the job id can cancel it; the id is never exposed without it.
-            if not isinstance(data.get('job'), str):
-                self.reply(400, {'error': 'بيانات الطلب غير صالحة أو أكبر من الحد.'})
-                return
-            self.reply(200, GENERATION.cancel(data['job']))
-            return
-        if path == '/api/generate':
-            try:
-                self.reply(202, GENERATION.start(data))
-            except BlockingIOError as error:
-                self.reply(429, {'error': str(error)})
-            except ValueError as error:
-                self.reply(400, {'error': str(error)})
-            return
         locked = path in [
             '/api/prepare',
             '/api/paths',
@@ -450,9 +426,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(429, {'error': 'هناك معالجة محلية أخرى. أعد المحاولة بعد اكتمالها.'})
             return
         try:
-            # Background removal runs its own GPU model; give it the VRAM a warm FLUX worker holds.
+            # Background removal runs its own GPU model; ask the job worker for the VRAM its warm FLUX model holds.
             if path == '/api/background':
-                GENERATION.unload()
                 if not CARD.borrow(CARD_WAIT):
                     raise BlockingIOError('الكرت مشغول بمهمة توليد. أعد المحاولة بعد اكتمالها.')
             status, result = 200, process(path, data)
@@ -492,5 +467,3 @@ if __name__ == '__main__':
         pass
     finally:
         server.server_close()
-        if GATE.acquire(timeout=5):
-            GENERATION.unload()
