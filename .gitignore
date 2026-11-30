@@ -14,10 +14,6 @@
 !/README.md
 !/*.py
 !/*.html
-!/local-ai-report-*.png
-!/models-guide-*.png
-!/local-ai-report-sources.json
-!/models-evidence.json
 !/drawing-simulator/
 !/edge-studio/
 /edge-studio/*

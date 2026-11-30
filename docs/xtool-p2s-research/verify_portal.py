@@ -10,6 +10,10 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parents[1]
 FORBIDDEN_VIDEO_ELEMENTS = {"video", "iframe", "embed", "object", "source"}
+# The manufacturer's Quick Start Guide is not redistributed from this repository;
+# pages that cite it must point at the official guide page instead of a local copy.
+OFFICIAL_GUIDE_URL = "https://support.xtool.com/article/1408"
+GUIDE_CITING_PAGES = ("references.html", "source-inventory-ar.html", "visual-guides.html")
 
 
 class Page(HTMLParser):
@@ -107,7 +111,7 @@ def main() -> int:
     else:
         required_inventory_links = {
             "index.html", "README.md", "user-experiences-ar.html",
-            "video-library-ar.html", "xTool-P2S-Quick-Start-Guide-EN.pdf",
+            "video-library-ar.html",
             "../laser-integration-implementation-plan-ar.html",
             "../laser-team-charters-ar.html",
             "../laser-material-process-matrix-ar.html",
@@ -124,7 +128,7 @@ def main() -> int:
     references = page_indexes.get(references_page.resolve())
     if references is not None:
         required_reference_links = {
-            "xTool-P2S-Quick-Start-Guide-EN.pdf", "user-experiences-ar.html",
+            "user-experiences-ar.html",
             "video-library-ar.html", "source-inventory-ar.html",
             "../laser-integration-implementation-plan-ar.html",
             "../laser-material-process-matrix-ar.html",
@@ -136,6 +140,11 @@ def main() -> int:
                 "references.html: inactive or missing local-file links: "
                 f"{sorted(missing_reference_links)}"
             )
+
+    for name in GUIDE_CITING_PAGES:
+        citing = page_indexes.get((ROOT / name).resolve())
+        if citing is not None and OFFICIAL_GUIDE_URL not in citing.links:
+            failures.append(f"{name}: official xTool guide page is not referenced")
 
     video_page = ROOT / "video-library-ar.html"
     video = page_indexes.get(video_page.resolve())
