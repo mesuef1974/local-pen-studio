@@ -396,7 +396,7 @@ body[data-stage="3"] .source-box,body[data-stage="3"] .viewer,body[data-stage="3
 input[type=range],.paper-preview-meta .check,.tools-footer>label,.tool-tabs button,.method-notes summary {
   min-height:44px;
 }
-.upload:has(+#file:focus-visible),#referencePanel:has(#referenceFiles:focus-visible) label[for=referenceFiles] {
+.upload:has(+#file:focus-visible),#projectOpen:has(+#projectFile:focus-visible),#referencePanel:has(#referenceFiles:focus-visible) label[for=referenceFiles] {
   outline:3px solid var(--masar-focus);
   outline-offset:3px;
 }

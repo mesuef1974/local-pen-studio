@@ -110,12 +110,11 @@ class ProxyTests(unittest.TestCase):
         self.assertEqual(proxy.body_limit('/api/projects/abc/state'), 16 * 1024 * 1024)
 
     def test_compute_needs_the_account_server_to_accept_the_session(self):
-        for path in ('/api/editor', '/api/generate', '/api/generation/cancel', '/api/background', '/api/paths'):
-            with patch.object(server, 'process') as process, patch.object(server.GENERATION, 'start') as start, \
-                    patch.object(server.GENERATION, 'unload') as unload:
+        for path in ('/api/editor', '/api/background', '/api/paths', '/api/cut-piece'):
+            with patch.object(server, 'process') as process, patch.object(server.CARD, 'borrow') as borrow:
                 status, _, raw = self.request('POST', path, b'{}')
                 self.assertEqual((status, json.loads(raw)['code']), (401, 'auth_required'), path)
-                self.assertFalse(process.called or start.called or unload.called, path)
+                self.assertFalse(process.called or borrow.called, path)
         SEEN.clear()
         with patch.object(server, 'process', return_value={'ok': True}):
             status = self.request('POST', '/api/editor', b'{}',

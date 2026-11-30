@@ -1,8 +1,10 @@
-"""HTTP handler contract: local-only access, bounded bodies, private job results, logged failures."""
+"""HTTP handler contract: local-only access, bounded bodies, no generation outside the job queue, logged failures."""
 import http.client
 import importlib.util
 import io
 import json
+import re
+import sys
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
@@ -78,7 +80,13 @@ class HandlerTests(unittest.TestCase):
             connection.close()
 
     def test_foreign_host_and_origin_are_refused(self):
-        self.assertEqual(self.request('GET', '/api/status', host='evil.example:80')[0], 403)
+        # A rebound DNS name reaches this server with its own Host, and with a matching Origin on POST.
+        for host in ('evil.example:80', f'evil.example:{self.port}', '127.0.0.1', f'127.0.0.1.evil.example:{self.port}'):
+            self.assertEqual(self.request('GET', '/api/status', host=host)[0], 403, host)
+            self.assertEqual(self.request('GET', '/prepare', host=host)[0], 403, host)
+            self.assertEqual(self.request('POST', '/api/editor', body='{}', host=host, origin='http://' + host)[0], 403, host)
+            self.assertEqual(self.request('POST', '/api/editor', body='{}', host=host)[0], 403, host)
+        self.assertEqual(self.request('GET', '/api/status', host=f'localhost:{self.port}')[0], 200)
         for origin in (None, 'null', 'http://evil.example'):
             self.assertEqual(self.request('POST', '/api/editor', body='{}', origin=origin)[0], 403)
         status, headers, _ = self.request('GET', '/api/status')
@@ -104,13 +112,36 @@ class HandlerTests(unittest.TestCase):
         self.assertIn('/api/editor', logs.output[0])
         self.assertFalse(server.GATE.locked())
 
-    def test_generation_status_without_job_id_has_no_result_or_id(self):
-        job = {'id': 'a' * 32, 'state': 'complete', 'step': 4, 'total': 4, 'result': {'image': 'data', 'effectivePrompt': 'secret'}}
-        with patch.object(server.GENERATION, 'job', job), patch.dict(server.GENERATION.jobs, {job['id']: job}), patch('generation.availability', return_value=(True, '')):
-            for path in ('/api/generation', '/api/generation?summary=1'):
-                self.assertEqual(self.request('GET', path)[2]['job'], {'state': 'complete', 'step': 4, 'total': 4})
-            self.assertEqual(self.request('GET', '/api/generation?job=' + job['id'])[2]['job']['result']['effectivePrompt'], 'secret')
-            self.assertNotIn('result', self.request('GET', '/api/generation?summary=1&job=' + job['id'])[2]['job'])
+    def test_generation_status_is_readiness_only_and_the_direct_routes_are_gone(self):
+        with patch('generation.availability', return_value=(True, 'ready')):
+            for path in ('/api/generation', '/api/generation?summary=1', '/api/generation?job=' + 'a' * 32):
+                self.assertEqual(self.request('GET', path)[2], {'available': True, 'reason': 'ready', 'processing': False,
+                                                                'model': 'FLUX.2 Klein 4B Q5_K_M'})
+        # Generation runs only through the job queue of the account server.
+        for path in ('/api/generate', '/api/generation/cancel'):
+            self.assertEqual(self.request('POST', path, body='{}')[0], 404)
+
+    def test_everything_the_pages_load_is_served_and_nothing_private_is(self):
+        # Follow the three pages through their scripts, stylesheets, icons and module imports.
+        pending, seen = ['/prepare', '/projects', '/cut'], set()
+        while pending:
+            route = pending.pop()
+            if route in seen:
+                continue
+            seen.add(route)
+            file = server.ASSETS.get(route)
+            self.assertTrue(file and file.is_file(), f'{route} is loaded by a page but not served')
+            if file.suffix == '.html':
+                found = re.findall(r'<(?:script|link|img)\b[^>]*?\b(?:src|href)="(/[^"#?]+)', file.read_text(encoding='utf-8'))
+            elif file.suffix == '.js':
+                found = ['/' + name for name in re.findall(r'''(?:from|import|new URL)\s*\(?\s*['"]\./([^'"]+)['"]''',
+                                                           file.read_text(encoding='utf-8'))]
+            else:
+                found = []
+            pending += found
+        self.assertGreater(len(seen), 40)
+        for path in ('/test-core.mjs', '/server.py', '/requirements-server.txt', '/README.md', '/server-errors.log'):
+            self.assertEqual(self.request('GET', path)[0], 404, path)
 
     def test_shared_identity_stylesheets_and_fonts_are_served_with_their_types(self):
         root = Path(server.__file__).resolve().parent.parent
@@ -160,8 +191,21 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(refuse('70000', b'a' * 70_000), (0, True, (403, {'error': 'x'})))
         self.assertEqual(refuse('abc', b'{}'), (0, True, (403, {'error': 'x'})))
 
+    @unittest.skipUnless(sys.platform == 'win32', 'name rendering uses Windows GDI+')
+    def test_a_name_posted_to_the_cut_page_comes_back_as_one_piece(self):
+        # The whole way: HTTP, validation, real text rendering, one connected SVG part. Arial: CI's Windows image lacks the Arabic fonts.
+        import cut_design
+        with patch.object(cut_design, 'FONTS', ('Arial',)):
+            status, _, piece = self.request('POST', '/api/cut-piece', body=json.dumps({'name': 'Misk', 'sizeMm': 120, 'font': 'Arial'}))
+            refused = self.request('POST', '/api/cut-piece', body=json.dumps({'name': 'Misk', 'sizeMm': 5}))
+        self.assertEqual((status, piece['pieces'], max(piece['widthMm'], piece['heightMm'])), (200, 1, 120.0))
+        for key in ('svg', 'mirroredSvg'):
+            self.assertTrue(piece[key].lstrip().startswith('<svg') and '<path' in piece[key], key)
+        self.assertEqual(refused[0], 400)
+        self.assertFalse(server.GATE.locked())
+
     def test_background_removal_waits_for_the_card_and_gives_it_back(self):
-        with patch.object(server, 'process', return_value={'ok': True}) as process,                 patch.object(server.GENERATION, 'unload'), patch.object(server.CARD, 'release') as release:
+        with patch.object(server, 'process', return_value={'ok': True}) as process, patch.object(server.CARD, 'release') as release:
             with patch.object(server.CARD, 'borrow', return_value=False):
                 self.assertEqual(self.request('POST', '/api/background', body='{}')[0], 429)
             process.assert_not_called()
@@ -169,15 +213,6 @@ class HandlerTests(unittest.TestCase):
                 self.assertEqual(self.request('POST', '/api/background', body='{}')[0], 200)
         self.assertEqual(release.call_count, 2)
         self.assertFalse(server.GATE.locked())
-
-    def test_cancel_needs_the_job_id_and_reports_whether_it_applied(self):
-        self.assertEqual(self.request('POST', '/api/generation/cancel', body='{}')[0], 400)
-        self.assertEqual(self.request('POST', '/api/generation/cancel', body='{"job": 5}')[0], 400)
-        self.assertEqual(self.request('POST', '/api/generation/cancel', body='{"job": "x"}', origin='http://evil.example')[0], 403)
-        with patch.object(server.GENERATION, 'cancel', return_value={'cancelled': True}) as cancel:
-            self.assertEqual(self.request('POST', '/api/generation/cancel', body=json.dumps({'job': 'a' * 32}))[2], {'cancelled': True})
-        cancel.assert_called_once_with('a' * 32)
-        self.assertEqual(self.request('POST', '/api/generation/cancel', body='{"job": "unknown"}')[2], {'cancelled': False})
 
 
 if __name__ == '__main__':
