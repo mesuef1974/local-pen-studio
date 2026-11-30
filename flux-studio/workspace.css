@@ -67,9 +67,33 @@ a {
   color:var(--masar-brand-text);
   text-underline-offset:4px;
 }
+/* Keyboard focus: one ring everywhere, 3px of the focus token. Controls draw it 3px outside their edge. Whatever
+   else takes focus (the skip-link target, a scrolling region) and the controls that sit flush against a clipping
+   scroll container draw it just inside their own edge, where no parent can cut it off. */
+:focus-visible {
+  outline:3px solid var(--masar-focus);
+  outline-offset:-3px;
+}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible {
   outline:3px solid var(--masar-focus);
   outline-offset:3px;
+}
+.recipes button:focus-visible,.action-dock .button:focus-visible,.status-area button:focus-visible,.status-area summary:focus-visible {
+  outline-offset:-3px;
+}
+/* The long-plan summary is a bare line of text, so the inner ring would run through it: room for the ring is
+   added above and below and taken back from the margins, and nothing around it moves. */
+.status-area summary {
+  padding-block:4px;
+  margin-block:-4px;
+}
+/* Two places where the ring alone falls under 3:1 take a second tone beside it: inside the brand-filled button,
+   and around the paper-orientation buttons, whose raised strip is too close to the ring in dark mode. */
+.action-dock .button.primary:focus-visible {
+  box-shadow:inset 0 0 0 5px var(--masar-on-brand);
+}
+.orientation-group button:focus-visible {
+  box-shadow:0 0 0 3px var(--masar-surface);
 }
 input,select,textarea {
   max-width:100%;
@@ -2156,6 +2180,18 @@ body.preview-focus .paper-preview {
     animation:none!important;
     transition:none!important;
     scroll-behavior:auto!important;
+  }
+  /* A busy bar that no longer moves still has to read as working: its band is shown whole and centred instead of
+     the lopsided first frame, with no native animation, and the track parts that would cover it are cleared. */
+  progress:indeterminate {
+    appearance:none;
+    background-size:100% 100%!important;
+  }
+  progress:indeterminate::-webkit-progress-bar {
+    background:transparent!important;
+  }
+  progress:indeterminate::-moz-progress-bar {
+    background:transparent!important;
   }
 }
 @media print {
