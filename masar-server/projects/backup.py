@@ -7,6 +7,7 @@ privilege and never writes to the real database.
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -102,6 +103,25 @@ def _free_port():
         return probe.getsockname()[1]
 
 
+def _admit_user(folder):
+    """Name the user on a tempfile folder, which Windows keeps private through its owner.
+
+    For an administrator on a server edition the owner is the Administrators group, and initdb and pg_ctl give that
+    group up before they run, so they could not read the folder. Nobody else is let in.
+    """
+    if os.name != 'nt':
+        return
+    system = Path(os.environ['SystemRoot']) / 'System32'
+    identity = subprocess.run([str(system / 'whoami.exe'), '/user', '/fo', 'csv', '/nh'], capture_output=True)
+    sid = re.search(rb'S-1-[0-9-]+', identity.stdout)
+    if identity.returncode or sid is None:
+        raise BackupError('Could not read the user identity for the restore folder.')
+    grant = subprocess.run([str(system / 'icacls.exe'), str(folder), '/grant', f'*{sid[0].decode()}:(OI)(CI)F'],
+                           capture_output=True)
+    if grant.returncode:
+        raise BackupError('Could not open the restore folder to the user.')
+
+
 def verify(folder):
     """Restore into a throwaway server, then compare its asset rows with the copied files."""
     folder = Path(folder)
@@ -112,6 +132,7 @@ def verify(folder):
         raise BackupError('db.dump changed since the backup was made.')
     with tempfile.TemporaryDirectory(prefix='masar-restore-', ignore_cleanup_errors=True) as temporary:
         root = Path(temporary)
+        _admit_user(root)
         data, password, port = root / 'data', secrets.token_urlsafe(24), str(_free_port())
         secret_file = root / 'pw'
         secret_file.write_text(password, encoding='ascii')

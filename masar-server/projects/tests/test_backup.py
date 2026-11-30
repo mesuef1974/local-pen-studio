@@ -1,6 +1,9 @@
 """The parts that need no PostgreSQL server; the restore itself is run on the real machine."""
 import hashlib
+import os
+import subprocess
 import tempfile
+import unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -46,6 +49,20 @@ class BackupTests(SimpleTestCase):
         (folder / 'db.dump').write_bytes(b'changed')
         with self.assertRaisesMessage(backup.BackupError, 'db.dump changed'):
             backup.verify(folder)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows access lists')
+    def test_the_restore_folder_names_the_user_and_nobody_else(self):
+        def access():
+            listing = subprocess.run(['icacls', str(self.root)], capture_output=True).stdout.decode('mbcs', 'replace')
+            return {line.replace(str(self.root), '').strip() for line in listing.splitlines() if ':(' in line}
+
+        before = access()
+        backup._admit_user(self.root)
+        added = access() - before
+        # One entry at most (none when the user is already named), full control, and nothing inherited.
+        self.assertLessEqual(len(added), 1)
+        self.assertTrue(all(entry.endswith('(OI)(CI)(F)') for entry in added))
+        self.assertFalse([entry for entry in access() if '(I)' in entry])
 
     def test_a_failed_dump_never_looks_complete(self):
         def fail(command, password, **options):
