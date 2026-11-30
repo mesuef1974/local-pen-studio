@@ -55,6 +55,20 @@ powershell -ExecutionPolicy Bypass -File .\setup-db.ps1
 & .\start-masar.ps1
 ```
 
+للتحقق مما يعمل دون تغيير شيء (القاعدة، خادم الحسابات، عامل المهام، الاستوديو)، ورمز الخروج 1 إن توقف جزء:
+
+```powershell
+& .\status-masar.ps1
+```
+
+ليعمل مسار وحده بعد تسجيل الدخول إلى ويندوز، شغّل هذا مرة واحدة في PowerShell بصلاحية مدير. يجعل خدمة PostgreSQL تبدأ مع ويندوز، ويسجّل مهمة مجدولة باسم `Masar start` تشغّل `start-masar.ps1` عند دخولك، بلا صلاحيات مدير. `-Remove` يحذف المهمة:
+
+```powershell
+& .\install-masar-autostart.ps1
+```
+
+السجلات في `var/` خارج git: `server.log` و`worker.log` ملفان دوّاران (ميغابايت واحد وثلاث نسخ سابقة، أو المجلد في `MASAR_LOG_DIR`) فيهما تحذيرات Django وأخطاؤه وسطور مهام العامل، دون سطر لكل طلب ودون محتوى الطلبات. و`server-stderr.log` و`worker-stderr.log` يُكتبان من جديد عند كل تشغيل، وفيهما ما يسبق تهيئة السجل.
+
 ## التشغيل المحلي والاختبارات
 
 خادم التطوير على الجهاز نفسه فقط. الكعكات `Secure`، فللتجربة عبر HTTP أضف `MASAR_INSECURE_COOKIES=1` إلى `.env`.

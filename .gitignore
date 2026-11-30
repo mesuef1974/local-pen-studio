@@ -175,3 +175,8 @@
 !/eslint.config.mjs
 !/package.json
 !/package-lock.json
+
+# Masar start, status and autostart scripts.
+!/start-masar.ps1
+!/status-masar.ps1
+!/install-masar-autostart.ps1

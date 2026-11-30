@@ -1,9 +1,11 @@
 import os
+import sys
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
 from config.env import load_env_file
+from config.logs import logging_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_env_file()
@@ -111,6 +113,12 @@ MAX_STATE_BYTES = 16 * 1024 * 1024
 MAX_QUEUED_JOBS = 3
 MAX_JOB_ATTEMPTS = 2
 JOB_HEARTBEAT_TIMEOUT = 120
+
+# Tests keep Django's default logging: expected refusals would only add noise, and no file is written.
+if sys.argv[1:2] != ['test']:
+    LOG_DIR = Path(os.environ.get('MASAR_LOG_DIR') or BASE_DIR / 'var')
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    LOGGING = logging_config('worker' if 'run_jobs' in sys.argv else 'server', LOG_DIR)
 
 LANGUAGE_CODE = 'ar'
 TIME_ZONE = 'Asia/Qatar'
