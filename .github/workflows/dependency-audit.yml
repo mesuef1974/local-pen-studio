@@ -1,0 +1,26 @@
+name: Dependency audit
+# Scheduled and manual only: a newly published advisory must not block an unrelated pull request.
+on:
+  schedule:
+    # 04:23 UTC on the first day of every month.
+    - cron: '23 4 1 * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    name: OSV and npm audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Pinned Python and npm packages against OSV
+        run: python3 scripts/dependency_audit.py
+      - name: npm audit of the root lockfile
+        if: ${{ !cancelled() }}
+        run: npm audit --package-lock-only
