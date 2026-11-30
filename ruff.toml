@@ -1,3 +1,9 @@
+# Formatting is opt-in per file (`ruff format <file>`); these settings match the hand-formatted modules.
+line-length = 120
+
 # Correctness rules only: syntax errors and pyflakes. No style rules.
 [lint]
 select = ["E9", "F"]
+
+[format]
+quote-style = "single"
