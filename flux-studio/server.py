@@ -20,102 +20,31 @@ if not LOG.handlers:
 sys.path[:0] = [str(TRACE), str(DRAW)]
 import account_proxy, engine_pipe
 
-ASSETS = {
-    '/': ROOT / 'index.html',
-    '/prepare': ROOT / 'index.html',
-    '/review': ROOT / 'index.html',
-    '/adoption': ROOT / 'platform-adoption.html',
-    '/paths': ROOT / 'index.html',
-    '/output': ROOT / 'index.html',
-    '/app.js': ROOT / 'app.js',
-    '/webgpu-audit.js': ROOT / 'webgpu-audit.js',
-    '/webgpu-path-raster.js': ROOT / 'webgpu-path-raster.js',
-    '/workspace.css': ROOT / 'workspace.css',
-    '/paper.js': ROOT / 'paper.js',
-    '/workflow.js': ROOT / 'workflow.js',
-    '/geometry.js': ROOT / 'geometry.js',
-    '/sample-ink.png': ROOT / 'sample-ink.png',
-    '/sample.png': DRAW / 'photo-lineart-comparison/original.png',
-    '/sample-art.png': TRACE / 'sample.png',
-    '/image-editor.js': DRAW / 'image-editor.js',
-    '/image-editor.css': DRAW / 'image-editor.css',
+# Routes whose name differs from the file they serve.
+PAGES = {
+    '/': 'index.html',
+    '/prepare': 'index.html',
+    '/review': 'index.html',
+    '/paths': 'index.html',
+    '/output': 'index.html',
+    '/projects': 'projects.html',
+    '/cut': 'cut.html',
+    '/adoption': 'platform-adoption.html',
+    '/swot': 'ui-swot-report-ar.html',
+    '/audit': 'pipeline-review-ar.html',
 }
-ASSETS['/swot'] = ROOT / 'ui-swot-report-ar.html'
-ASSETS['/swot-samples/horse-style-transfer.png'] = ROOT / 'reference-style-samples' / 'horse-style-transfer.png'
-ASSETS['/swot-samples/pen-style-transfer.png'] = ROOT / 'reference-style-samples' / 'pen-style-transfer.png'
-ASSETS['/swot-samples/coverage-cpu-gpu-1.png'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'visual-comparison' / 'contact-sheet-1.png'
-)
-ASSETS['/swot-samples/coverage-cpu-gpu-2.png'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'visual-comparison' / 'contact-sheet-2.png'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/measurement-summary.json'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'measurement-summary.json'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/filter-comparison/results.json'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'filter-comparison' / 'results.json'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/filter-comparison/cpu-bilateral.png'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'filter-comparison' / 'cpu-bilateral.png'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/filter-comparison/cuda-bilateral.png'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'filter-comparison' / 'cuda-bilateral.png'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/path-profile/results.json'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'results.json'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/path-profile/largest-case-cprofile.txt'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'largest-case-cprofile.txt'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/path-profile/cuda-results.json'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'cuda-results.json'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/path-profile/webgpu-direct-fixed-heldout-comparison.json'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'webgpu-direct-fixed-heldout-comparison.json'
-)
-ASSETS['/gpu-cpu-measurement-2026-10-28/path-profile/benchmark_cuda_path.py'] = (
-    ROOT / 'gpu-cpu-measurement-2026-10-28' / 'path-profile' / 'benchmark_cuda_path.py'
-)
-GATE = threading.Lock()
-CARD = engine_pipe.Card()
-CARD_WAIT = 15
+ASSETS = {route: ROOT / name for route, name in PAGES.items()}
+# Every script and stylesheet in this folder is served under its own name, so a new module cannot be forgotten.
+# Nothing else is: tests and Node tools are .mjs, and Python, logs and settings match no pattern.
+ASSETS.update({'/' + file.name: file for pattern in ('*.js', '*.css') for file in ROOT.glob(pattern)})
+ASSETS.update({'/sample-ink.png': ROOT / 'sample-ink.png', '/flux-catalog.json': ROOT / 'flux-catalog.json'})
+# Shared with the other studios.
 ASSETS.update(
     {
-        '/session-gate.js': ROOT / 'session-gate.js',
-        '/projects': ROOT / 'projects.html',
-        '/projects.js': ROOT / 'projects.js',
-        '/projects.css': ROOT / 'projects.css',
-        '/account-api.js': ROOT / 'account-api.js',
-        '/project-state.js': ROOT / 'project-state.js',
-        '/project-session.js': ROOT / 'project-session.js',
-    }
-)
-ASSETS['/api-client.js'] = ROOT / 'api-client.js'
-ASSETS.update({'/cut': ROOT / 'cut.html'} | {'/' + name: ROOT / name for name in ('cut.js', 'cut-view.js', 'cut.css')})
-ASSETS['/job-queue.js'] = ROOT / 'job-queue.js'
-ASSETS.update({'/tool-settings.js': ROOT / 'tool-settings.js', '/path-canvas.js': ROOT / 'path-canvas.js'})
-ASSETS.update(
-    {
-        '/' + name: ROOT / name
-        for name in (
-            'plan-export.js',
-            'stage-metrics.js',
-            'fidelity-panel.js',
-            'paper-preview.js',
-            'laser-export.js',
-            'laser-template.js',
-            'theme.js',
-            'ui-text.js',
-            'lens.js',
-            'screens.css',
-            'output-stage.js',
-            'work-store.js',
-            'export-actions.js',
-            'laser-worker.js',
-            'work-gate.js',
-            'paths-stage.js',
-            'generation-stage.js',
-        )
+        '/sample.png': DRAW / 'photo-lineart-comparison/original.png',
+        '/sample-art.png': TRACE / 'sample.png',
+        '/image-editor.js': DRAW / 'image-editor.js',
+        '/image-editor.css': DRAW / 'image-editor.css',
     }
 )
 # Shared identity: index.html links ../typography.css, which imports the local font faces.
@@ -126,14 +55,41 @@ ASSETS.update(
     }
 )
 ASSETS.update({f'/assets/fonts/{font.name}': font for font in (ROOT.parent / 'assets/fonts').glob('*.woff2')})
-ASSETS['/audit'] = ROOT / 'pipeline-review-ar.html'
-for audit_asset in ['raw-flux.png', 'verified-paths.svg', 'verified-paths.json', 'review-results.json']:
-    ASSETS['/pipeline-audit/' + audit_asset] = ROOT / 'pipeline-audit' / audit_asset
+# Evidence the review pages (/audit, /swot) link to. The measurement outputs exist only where they were produced.
+MEASUREMENT = ROOT / 'gpu-cpu-measurement-2026-10-28'
 ASSETS.update(
     {
-        '/flux-controls.js': ROOT / 'flux-controls.js',
-        '/flux-prompts.js': ROOT / 'flux-prompts.js',
-        '/flux-catalog.json': ROOT / 'flux-catalog.json',
+        '/pipeline-audit/' + name: ROOT / 'pipeline-audit' / name
+        for name in ('raw-flux.png', 'verified-paths.svg', 'verified-paths.json', 'review-results.json')
+    }
+)
+ASSETS.update(
+    {
+        '/swot-samples/' + name: ROOT / 'reference-style-samples' / name
+        for name in ('horse-style-transfer.png', 'pen-style-transfer.png')
+    }
+)
+ASSETS.update(
+    {
+        f'/swot-samples/coverage-cpu-gpu-{number}.png': MEASUREMENT
+        / f'path-profile/visual-comparison/contact-sheet-{number}.png'
+        for number in (1, 2)
+    }
+)
+ASSETS.update(
+    {
+        f'/{MEASUREMENT.name}/{name}': MEASUREMENT / name
+        for name in (
+            'measurement-summary.json',
+            'filter-comparison/results.json',
+            'filter-comparison/cpu-bilateral.png',
+            'filter-comparison/cuda-bilateral.png',
+            'path-profile/results.json',
+            'path-profile/largest-case-cprofile.txt',
+            'path-profile/cuda-results.json',
+            'path-profile/webgpu-direct-fixed-heldout-comparison.json',
+            'path-profile/benchmark_cuda_path.py',
+        )
     }
 )
 # Brand identity delivered by Sima; icons sit at the root because site.webmanifest names them there.
@@ -159,6 +115,9 @@ ASSETS.update(
         for name in ('tokens/tokens.css', 'fonts/Almarai-Regular.ttf', 'fonts/Almarai-ExtraBold.ttf')
     }
 )
+GATE = threading.Lock()
+CARD = engine_pipe.Card()
+CARD_WAIT = 15
 # The Windows registry does not reliably know these types.
 TYPES = {
     '.woff2': 'font/woff2',

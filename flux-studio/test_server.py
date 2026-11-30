@@ -3,6 +3,7 @@ import http.client
 import importlib.util
 import io
 import json
+import re
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
@@ -118,6 +119,28 @@ class HandlerTests(unittest.TestCase):
         # Generation runs only through the job queue of the account server.
         for path in ('/api/generate', '/api/generation/cancel'):
             self.assertEqual(self.request('POST', path, body='{}')[0], 404)
+
+    def test_everything_the_pages_load_is_served_and_nothing_private_is(self):
+        # Follow the three pages through their scripts, stylesheets, icons and module imports.
+        pending, seen = ['/prepare', '/projects', '/cut'], set()
+        while pending:
+            route = pending.pop()
+            if route in seen:
+                continue
+            seen.add(route)
+            file = server.ASSETS.get(route)
+            self.assertTrue(file and file.is_file(), f'{route} is loaded by a page but not served')
+            if file.suffix == '.html':
+                found = re.findall(r'<(?:script|link|img)\b[^>]*?\b(?:src|href)="(/[^"#?]+)', file.read_text(encoding='utf-8'))
+            elif file.suffix == '.js':
+                found = ['/' + name for name in re.findall(r'''(?:from|import|new URL)\s*\(?\s*['"]\./([^'"]+)['"]''',
+                                                           file.read_text(encoding='utf-8'))]
+            else:
+                found = []
+            pending += found
+        self.assertGreater(len(seen), 40)
+        for path in ('/test-core.mjs', '/server.py', '/requirements-server.txt', '/README.md', '/server-errors.log'):
+            self.assertEqual(self.request('GET', path)[0], 404, path)
 
     def test_shared_identity_stylesheets_and_fonts_are_served_with_their_types(self):
         root = Path(server.__file__).resolve().parent.parent
