@@ -83,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File .\setup-db.ps1
 $env:MASAR_DB='sqlite'; $env:MASAR_SECRET_KEY='test-only'; .\.venv-server\Scripts\python.exe manage.py test; Remove-Item Env:MASAR_DB, Env:MASAR_SECRET_KEY
 ```
 
-وفي CI تعمل الاختبارات على PostgreSQL 17.
+وفي CI تعمل الاختبارات على PostgreSQL 17 في لينكس وويندوز، وعلى ويندوز تُؤخذ نسخة احتياطية حقيقية وتُستعاد في خادم مؤقت.
 
 ## النسخ الاحتياطي
 

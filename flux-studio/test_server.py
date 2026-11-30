@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import re
+import sys
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
@@ -189,6 +190,19 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(refuse('12', b'{"job": "x"}'), (12, False, (403, {'error': 'x'})))
         self.assertEqual(refuse('70000', b'a' * 70_000), (0, True, (403, {'error': 'x'})))
         self.assertEqual(refuse('abc', b'{}'), (0, True, (403, {'error': 'x'})))
+
+    @unittest.skipUnless(sys.platform == 'win32', 'name rendering uses Windows GDI+')
+    def test_a_name_posted_to_the_cut_page_comes_back_as_one_piece(self):
+        # The whole way: HTTP, validation, real text rendering, one connected SVG part. Arial: CI's Windows image lacks the Arabic fonts.
+        import cut_design
+        with patch.object(cut_design, 'FONTS', ('Arial',)):
+            status, _, piece = self.request('POST', '/api/cut-piece', body=json.dumps({'name': 'Misk', 'sizeMm': 120, 'font': 'Arial'}))
+            refused = self.request('POST', '/api/cut-piece', body=json.dumps({'name': 'Misk', 'sizeMm': 5}))
+        self.assertEqual((status, piece['pieces'], max(piece['widthMm'], piece['heightMm'])), (200, 1, 120.0))
+        for key in ('svg', 'mirroredSvg'):
+            self.assertTrue(piece[key].lstrip().startswith('<svg') and '<path' in piece[key], key)
+        self.assertEqual(refused[0], 400)
+        self.assertFalse(server.GATE.locked())
 
     def test_background_removal_waits_for_the_card_and_gives_it_back(self):
         with patch.object(server, 'process', return_value={'ok': True}) as process, patch.object(server.CARD, 'release') as release:
