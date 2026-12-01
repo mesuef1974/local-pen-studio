@@ -40,6 +40,14 @@ class ComposeTests(unittest.TestCase):
         self.assertTrue(contact[:, 0].min() < 0 < contact[:, 0].max())
 
 
+    def test_a_name_too_long_for_the_frame_is_refused(self):
+        # A long thin line of text shrinks until its strokes are finer than the neck the cut can hold.
+        ink = np.zeros((40, 900), np.uint8)
+        cv2.rectangle(ink, (0, 18), (899, 20), 255, -1)
+        with self.assertRaisesRegex(ValueError, 'أطول من أن يتسع'):
+            cut_design.compose(ink)
+
+
 class ReinforceTests(unittest.TestCase):
     def test_a_part_held_by_a_thin_neck_is_widened_where_it_is(self):
         mm = cut_design.S

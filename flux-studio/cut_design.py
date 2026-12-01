@@ -353,10 +353,23 @@ def solidify(mask):
     return solid, struts, reinforce(solid)
 
 
+def fine_strokes(layer):
+    """How thin the name's thin strokes are: the 5th percentile of stroke width along their middle lines, in mm."""
+    ys, xs = np.nonzero(layer > 127)
+    name = (layer[ys.min():ys.max() + 1, xs.min():xs.max() + 1] > 127).astype(np.uint8)
+    depth = cv2.distanceTransform(np.pad(name, 2), cv2.DIST_L2, 5)
+    middle = (depth > 0) & (depth >= cv2.dilate(depth, np.ones((3, 3), np.uint8)) - 1e-3)
+    return float(np.percentile(2 * depth[middle] / S, 5))
+
+
 def compose(word, size_mm=120):
     """Build the piece from a name ink mask."""
+    layer = place_name(word)
+    if fine_strokes(layer) < NECK:
+        raise ValueError('الاسم أطول من أن يتسع لهذا الإطار: تصغر حروفه حتى تصير خطوطها أرفع من أن تُقص بأمان. '
+                         'اختصره أو جرّب خطًّا آخر.')
     mask = floral_ring()
-    np.maximum(mask, place_name(word), out=mask)
+    np.maximum(mask, layer, out=mask)
     solid, struts, weak = solidify(mask)
     pieces = cv2.connectedComponents(solid, connectivity=8)[0] - 1
 
