@@ -40,6 +40,33 @@ class ComposeTests(unittest.TestCase):
         self.assertTrue(contact[:, 0].min() < 0 < contact[:, 0].max())
 
 
+class ReinforceTests(unittest.TestCase):
+    def test_a_part_held_by_a_thin_neck_is_widened_where_it_is(self):
+        mm = cut_design.S
+        solid = np.zeros((40 * mm, 60 * mm), np.uint8)
+        cv2.rectangle(solid, (0, 0), (25 * mm, 40 * mm), 1, -1)
+        cv2.circle(solid, (40 * mm, 20 * mm), 8 * mm, 1, -1)
+        cv2.line(solid, (25 * mm, 20 * mm), (32 * mm, 20 * mm), 1, int(0.6 * mm))  # the neck
+        cv2.line(solid, (25 * mm, 5 * mm), (31 * mm, 5 * mm), 1, int(0.5 * mm))  # a thin tip that holds nothing
+        before = solid.copy()
+        self.assertEqual(cut_design.reinforce(solid), 0)
+        core = cv2.erode(solid, cut_design.disc(cut_design.NECK))
+        self.assertEqual(cv2.connectedComponents(core, connectivity=8)[0] - 1, 1)
+        ys, xs = np.nonzero(solid > before)
+        self.assertTrue((xs.min() >= 23 * mm) and (xs.max() <= 34 * mm), 'ink added away from the neck')
+        self.assertTrue((ys.min() >= 17 * mm) and (ys.max() <= 23 * mm), 'ink added away from the neck')
+
+
+    def test_the_frame_alone_holds_together(self):
+        # Every part of the frame survives the neck test, so no leaf hangs by a point.
+        solid, _, weak = cut_design.solidify(cut_design.floral_ring())
+        self.assertEqual(weak, 0)
+        core = cv2.erode(solid, cut_design.disc(cut_design.NECK))
+        count, _, stats, _ = cv2.connectedComponentsWithStats(core, 8)
+        areas = sorted(stats[1:, cv2.CC_STAT_AREA], reverse=True)
+        self.assertTrue(all(a <= cut_design.LOOSE * cut_design.S ** 2 for a in areas[1:]), areas[:4])
+
+
 class RequestTests(unittest.TestCase):
     def test_bad_requests_are_refused_before_rendering(self):
         bad = [{}, {'name': ' '}, {'name': 'a' * 31}, {'name': 'a\x00'}, {'name': 'مسك', 'sizeMm': 20},
