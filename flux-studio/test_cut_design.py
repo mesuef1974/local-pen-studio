@@ -77,7 +77,7 @@ class ReinforceTests(unittest.TestCase):
         cv2.line(solid, (25 * mm, 5 * mm), (31 * mm, 5 * mm), 1, int(0.5 * mm))  # a thin tip that holds nothing
         before = solid.copy()
         self.assertEqual(cut_design.reinforce(solid), 0)
-        core = cv2.erode(solid, cut_design.disc(cut_design.NECK))
+        core = cut_design.shrunk(solid, cut_design.NECK)
         self.assertEqual(cv2.connectedComponents(core, connectivity=8)[0] - 1, 1)
         ys, xs = np.nonzero(solid > before)
         self.assertTrue((xs.min() >= 23 * mm) and (xs.max() <= 34 * mm), 'ink added away from the neck')
@@ -88,10 +88,24 @@ class ReinforceTests(unittest.TestCase):
         # Every part of the frame survives the neck test, so no leaf hangs by a point.
         solid, _, weak = cut_design.solidify(cut_design.floral_ring())
         self.assertEqual(weak, 0)
-        core = cv2.erode(solid, cut_design.disc(cut_design.NECK))
+        core = cut_design.shrunk(solid, cut_design.NECK)
         count, _, stats, _ = cv2.connectedComponentsWithStats(core, 8)
         areas = sorted(stats[1:, cv2.CC_STAT_AREA], reverse=True)
         self.assertTrue(all(a <= cut_design.LOOSE * cut_design.S ** 2 for a in areas[1:]), areas[:4])
+        # Widening the joints leaves no pocket too small to cut.
+        contours, hierarchy = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+        smallest = min(cv2.contourArea(c) for i, c in enumerate(contours) if hierarchy[0][i][3] >= 0)
+        self.assertGreaterEqual(smallest, (1.6 * cut_design.S) ** 2)
+
+    def test_the_neck_test_by_distance_matches_the_disc(self):
+        shape = np.zeros((600, 600), np.uint8)
+        cv2.circle(shape, (300, 300), 200, 1, -1)
+        cv2.line(shape, (0, 300), (599, 120), 0, 40)
+        cv2.line(shape, (40, 0), (520, 599), 1, 47)
+        for mm in (cut_design.NECK, 2 * cut_design.GROW):
+            for fast, slow in ((cut_design.shrunk, cv2.erode), (cut_design.grown, cv2.dilate)):
+                differ = np.count_nonzero(fast(shape, mm) != slow(shape, cut_design.disc(mm)))
+                self.assertLess(differ, 0.005 * shape.size, (mm, fast.__name__))
 
 
 class RequestTests(unittest.TestCase):

@@ -297,6 +297,22 @@ def disc(mm):
     return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(mm * S) | 1,) * 2)
 
 
+def reach(mm):
+    """The radius of disc(mm) in pixels."""
+    return (round(mm * S) | 1) // 2
+
+
+# Wide discs are applied by distance rather than by kernel: the same shape, many times faster on the whole piece.
+def grown(mask, mm):
+    """`mask` (0/1) dilated by disc(mm)."""
+    return (cv2.distanceTransform(1 - mask, cv2.DIST_L2, 5) <= reach(mm)).astype(np.uint8)
+
+
+def shrunk(mask, mm):
+    """`mask` (0/1) eroded by disc(mm): what is left after the neck test of width mm."""
+    return (cv2.distanceTransform(mask, cv2.DIST_L2, 5) > reach(mm)).astype(np.uint8)
+
+
 def around(stats, i, pad, shape):
     """The box of component i, padded and kept inside the image."""
     x, y, w, h = (int(v) for v in stats[i, :4])
@@ -331,14 +347,14 @@ def shortest(stroke, start, goal, limit):
 
 def joints(solid, labels, stats, loose):
     """The material through which each loose part is held: the thin way to the rest, or the point where they meet."""
-    kernel, touch, pad = disc(NECK), np.ones((3, 3), np.uint8), int(NECK * S) + 2
-    thin = solid & (1 - cv2.dilate((labels > 0).astype(np.uint8), kernel))
+    touch, pad = np.ones((3, 3), np.uint8), int(NECK * S) + 2
+    thin = solid & (1 - grown((labels > 0).astype(np.uint8), NECK))
     _, marks, marked, _ = cv2.connectedComponentsWithStats(thin, 8)
     found, chosen = np.zeros_like(solid), set()
 
     def held(area, keep):
         """Material in the box that belongs to the parts `keep` picks and is thick enough to pass the neck test."""
-        return cv2.dilate(keep(labels[area]).astype(np.uint8), kernel) & solid[area]
+        return grown(keep(labels[area]).astype(np.uint8), NECK) & solid[area]
 
     for i in loose:
         area = around(stats, i, pad, solid.shape)
@@ -365,7 +381,7 @@ def reinforce(solid):
 
     The joint itself is thickened, so a part is never tied to the body by a new stroke across empty space."""
     for attempt in range(5):
-        count, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.erode(solid, disc(NECK)), 8)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(shrunk(solid, NECK), 8)
         if count <= 2:
             return 0
         body = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
@@ -378,7 +394,7 @@ def reinforce(solid):
         ys, xs = np.nonzero(found)
         pad = int(GROW * S) + 2
         area = slice(max(ys.min() - pad, 0), ys.max() + pad + 1), slice(max(xs.min() - pad, 0), xs.max() + pad + 1)
-        solid[area] |= cv2.dilate(found[area], disc(2 * GROW))
+        solid[area] |= grown(found[area], 2 * GROW)
 
 
 def solidify(mask):
@@ -387,11 +403,18 @@ def solidify(mask):
     # Slits narrower than the cut can resolve are closed.
     solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, disc(0.5))
     struts = bridge(solid)
+    fill_specks(solid)
+    weak = reinforce(solid)
+    fill_specks(solid)  # a widened joint can close off a small pocket
+    return solid, struts, weak
+
+
+def fill_specks(solid):
+    """Fill the holes too small to cut cleanly (under 1.6×1.6 mm)."""
     found, hierarchy = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     for i, contour in enumerate(found):
         if hierarchy[0][i][3] >= 0 and cv2.contourArea(contour) < (1.6 * S) ** 2:
             cv2.drawContours(solid, [contour], -1, 1, -1)
-    return solid, struts, reinforce(solid)
 
 
 def fine_strokes(layer):
@@ -420,7 +443,7 @@ def thinnest(solid):
     depth = cv2.distanceTransform(solid, cv2.DIST_L2, 5)
 
     def holds(tenths):
-        core = (depth > tenths * S / 20).astype(np.uint8)
+        core = (depth > reach(tenths / 10)).astype(np.uint8)  # the neck test of reinforce, at this width
         areas = np.sort(cv2.connectedComponentsWithStats(core, 8)[2][1:, cv2.CC_STAT_AREA])
         return len(areas) < 2 or areas[-2] <= LOOSE * S ** 2
 
