@@ -27,7 +27,7 @@ WAY = 12  # mm: a thin joint longer than this is widened whole
 REACH = 2.5  # how far the name's outermost strokes enter the ring
 TOUCH = 0.6  # gap left between name parts before thickening, so dots touch yet stay readable
 MARK = 0.25  # a part shorter than this share of the name's height is a dot or a mark, not a letter
-FONTS = ('Aldhabi', 'DecoType Thuluth', 'Andalus', 'Sakkal Majalla', 'Traditional Arabic')
+FONTS = ('Sakkal Majalla', 'Aldhabi', 'DecoType Thuluth', 'Andalus', 'Traditional Arabic')  # the first is the default
 SIZE_MM = (80, 280)  # longest side of the finished piece
 MAX_NAME = 30
 

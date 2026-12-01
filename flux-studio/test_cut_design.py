@@ -2,6 +2,7 @@
 import re
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import cv2
@@ -100,6 +101,12 @@ class RequestTests(unittest.TestCase):
                 with self.subTest(data=data), self.assertRaises(ValueError):
                     cut_design.design(data)
         render.assert_not_called()
+
+    def test_the_page_offers_the_same_fonts_with_the_same_default(self):
+        page = (Path(__file__).parent / 'cut.html').read_text(encoding='utf-8')
+        offered = re.findall(r'<option[^>]*>([^<]+)</option>', re.search(r'<select name="font">(.*?)</select>', page).group(1))
+        self.assertEqual(tuple(offered), cut_design.FONTS)
+        self.assertEqual(cut_design.FONTS[0], 'Sakkal Majalla')
 
     def test_unknown_font_is_refused(self):
         with self.assertRaises(ValueError):
