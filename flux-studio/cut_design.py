@@ -31,6 +31,7 @@ GRIP_BAND = 0.3  # mm of the ring's inner edge in which the name's joints with t
 FONTS = ('Sakkal Majalla', 'Aldhabi', 'DecoType Thuluth', 'Andalus', 'Traditional Arabic')  # the first is the default
 SIZE_MM = (80, 280)  # longest side of the finished piece
 MAX_NAME = 30
+SYMBOLS = '+\u2665'  # plus and heart: common on gifts, and drawn by all five fonts
 
 # Text and font travel as code points, so nothing the user types is read as PowerShell.
 RENDER = r'''$ErrorActionPreference = 'Stop'
@@ -61,8 +62,11 @@ def clean_name(text):
     text = ' '.join(unicodedata.normalize('NFC', text).split())
     if not 0 < len(text) <= MAX_NAME:
         raise ValueError(f'الاسم من حرف إلى {MAX_NAME} حرفًا.')
-    if any(unicodedata.category(c)[0] not in 'LMNPZ' for c in text):
-        raise ValueError('الاسم يقبل الحروف والأرقام وعلامات الترقيم فقط.')
+    if any(unicodedata.category(c)[0] not in 'LMNPZ' and c not in SYMBOLS for c in text):
+        raise ValueError('الاسم يقبل الحروف والأرقام وعلامات الترقيم و«+» و«♥» فقط.')
+    # The tatweel only stretches a letter, so on its own it is not one.
+    if not any(unicodedata.category(c)[0] in 'LN' and c != '\u0640' for c in text):
+        raise ValueError('اكتب في الاسم حرفًا أو رقمًا واحدًا على الأقل.')
     return text
 
 

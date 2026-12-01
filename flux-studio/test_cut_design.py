@@ -96,13 +96,18 @@ class ReinforceTests(unittest.TestCase):
 
 class RequestTests(unittest.TestCase):
     def test_bad_requests_are_refused_before_rendering(self):
-        bad = [{}, {'name': ' '}, {'name': 'a' * 31}, {'name': 'a\x00'}, {'name': 'مسك', 'sizeMm': 20},
+        bad = [{}, {'name': ' '}, {'name': 'a' * 31}, {'name': 'a\x00'}, {'name': '.'}, {'name': '\u0640'},
+               {'name': '\u2665 +'}, {'name': 'a\u2605'}, {'name': 'مسك', 'sizeMm': 20},
                {'name': 'مسك', 'sizeMm': True}, {'name': 'مسك', 'sizeMm': float('nan')}]
         with patch.object(cut_design, 'render_name') as render:
             for data in bad:
                 with self.subTest(data=data), self.assertRaises(ValueError):
                     cut_design.design(data)
         render.assert_not_called()
+
+    def test_gift_symbols_are_accepted_with_a_letter(self):
+        names = ('S+M', ' سارة  \u2665 ', 'محـــمد')
+        self.assertEqual([cut_design.clean_name(n) for n in names], ['S+M', 'سارة \u2665', 'محـــمد'])
 
     def test_the_page_offers_the_same_fonts_with_the_same_default(self):
         page = (Path(__file__).parent / 'cut.html').read_text(encoding='utf-8')
