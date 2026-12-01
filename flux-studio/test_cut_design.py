@@ -66,6 +66,34 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual([cut_design.runs_along(t) for t in ('Ali', '٢٠٢٦', 'A&M', 'علي', 'Ali علي')],
                          [True, True, True, False, False])
 
+    def test_stems_side_by_side_are_parted_by_a_slit_and_tied_below_it(self):
+        mm = cut_design.S
+        stems = np.zeros((60 * mm, 60 * mm), np.uint8)
+        cv2.rectangle(stems, (10 * mm, 10 * mm), (19 * mm, 49 * mm), 255, -1)  # the body
+        cv2.rectangle(stems, (35 * mm, 25 * mm), (44 * mm, 49 * mm), 255, -1)  # a shorter stem on the same line
+        out = cut_design.gather(stems, -cut_design.TOUCH * mm, along=True, scale=1.0)
+
+        def gap(row):
+            """The empty columns between the two letters in this row; 0 where they are joined."""
+            return int(np.diff(np.nonzero(out[row])[0]).max()) - 1
+        need = (2 * cut_design.THICKEN + cut_design.SLIT) * mm  # from edge pixel to edge pixel, one more than the gap
+        self.assertAlmostEqual(gap(30 * mm), need - 1, delta=1)
+        joined = sum(gap(row) == 0 for row in range(25 * mm, 49 * mm + 1))
+        self.assertAlmostEqual(joined, cut_design.FOOT * mm, delta=2)
+        self.assertEqual(gap(49 * mm), 0)  # the foot is at the bottom of the slit
+        ys = np.nonzero(out[:, 25 * mm:])[0]
+        self.assertEqual((ys.min(), ys.max()), (25 * mm, 49 * mm))  # still on its line
+        # Without the scale of the placed name the stems simply touch, as before.
+        self.assertEqual(int(np.diff(np.nonzero(cut_design.gather(stems, -18, along=True)[30 * mm])[0]).max()) - 1, 18)
+
+    def test_a_letter_that_meets_its_neighbour_at_a_point_is_not_parted(self):
+        mm = cut_design.S
+        ink = np.zeros((60 * mm, 60 * mm), np.uint8)
+        cv2.rectangle(ink, (10 * mm, 10 * mm), (19 * mm, 49 * mm), 255, -1)
+        cv2.fillPoly(ink, [np.array([(30, 37), (42, 25), (42, 49)]) * mm], 255)  # its point faces the body
+        out = cut_design.gather(ink, -cut_design.TOUCH * mm, along=True, scale=1.0)
+        self.assertEqual(int(np.diff(np.nonzero(out[37 * mm])[0]).max()) - 1, 18)
+
 
 class ReinforceTests(unittest.TestCase):
     def test_a_part_held_by_a_thin_neck_is_widened_where_it_is(self):

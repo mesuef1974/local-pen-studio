@@ -27,6 +27,11 @@ WAY = 12  # mm: a thin joint longer than this is widened whole
 REACH = 2.5  # how far the name's outermost strokes enter the ring
 TOUCH = 0.6  # gap left between name parts before thickening, so dots touch yet stay readable
 MARK = 0.25  # a part shorter than this share of the name's height is a dot or a mark, not a letter
+THICKEN = 0.55  # mm the name is thickened by on every side once it is placed
+CLOSE = 0.5  # mm: solidify closes slits narrower than this
+RUN = 4.0  # mm: two letters touching along more than this run together into one block (straight stems side by side)
+SLIT = 0.8  # mm left open between such letters, wider than CLOSE so it is cut
+FOOT = 2.0  # mm: the bridge that ties such letters below their slit, taller than NECK so it holds
 GRIP_BAND = 0.3  # mm of the ring's inner edge in which the name's joints with the ring are measured
 FONTS = ('Sakkal Majalla', 'Aldhabi', 'DecoType Thuluth', 'Andalus', 'Traditional Arabic')  # the first is the default
 SIZE_MM = (80, 280)  # longest side of the finished piece
@@ -199,7 +204,8 @@ def floral_ring():
 
 
 def sideways(points, body, gap):
-    """The part moved along its rows until it is `gap` pixels from the body on the nearer side; None if no row meets it."""
+    """How far to move the part along its rows to stand `gap` pixels from the body on the nearer side, and that side
+    (-1 left, 1 right); None if no row meets the body."""
     top, bottom = int(points[:, 0].min()), int(points[:, 0].max())
     band, width = body[top:bottom + 1] > 0, body.shape[1]
     cols = np.arange(width, dtype=np.int16)
@@ -210,18 +216,61 @@ def sideways(points, body, gap):
     left, right = before[y, x].astype(int), after[y, x].astype(int)
     shifts = []
     if (left >= 0).any():
-        shifts.append(-max(int((x - left)[left >= 0].min()) - 1 - gap, 0))
+        shifts.append((-max(int((x - left)[left >= 0].min()) - 1 - gap, 0), -1))
     if (right < width).any():
-        shifts.append(max(int((right - x)[right < width].min()) - 1 - gap, 0))
+        shifts.append((max(int((right - x)[right < width].min()) - 1 - gap, 0), 1))
     if not shifts:
         return None
-    return points + np.array([0, min(shifts, key=abs)])
+    return min(shifts, key=lambda shift: abs(shift[0]))
 
 
-def gather(ink, overlap, along=False):
+def parted(points, body, distance, side, scale):
+    """A letter that runs along its neighbour, moved away from it by a slit and tied to it by a foot below the slit.
+
+    `points` stand next to the body on `side`, `distance` holds every pixel's distance from the body, and `scale` turns
+    these pixels into the placed name's. A letter that meets the body over a short stretch, such as a slanting stroke,
+    or that has no room to move away, is returned as it is."""
+    closing = (2 * THICKEN + CLOSE) * S / scale  # a gap narrower than this closes once the name is thickened
+    meet = points[distance[points[:, 0], points[:, 1]] < closing]
+    if not len(meet) or (np.ptp(meet[:, 0]) + 1) * scale < RUN * S:
+        return points
+    need = (2 * THICKEN + SLIT) * S / scale
+    width = body.shape[1]
+    for step in range(1, int(2 * need)):
+        moved = points - np.array([0, side * step])
+        if not ((moved[:, 1] >= 0) & (moved[:, 1] < width)).all():
+            return points
+        clear = distance[moved[:, 0], moved[:, 1]].min()
+        if clear == 0:
+            return points
+        if clear >= need:
+            break
+    else:
+        return points
+    # The foot fills the slit along the rows where the two letters last meet, from the letter's edge to the body's.
+    foot = []
+    bottom = int(meet[:, 0].max())
+    for row in range(bottom - int(FOOT * S / scale) + 1, bottom + 1):
+        own = moved[moved[:, 0] == row, 1]
+        ink = np.nonzero(body[row])[0]
+        if not len(own):
+            continue
+        ink = ink[ink < own.min()] if side < 0 else ink[ink > own.max()]
+        if not len(ink):
+            continue
+        start, end = (int(ink.max()) + 1, int(own.min())) if side < 0 else (int(own.max()) + 1, int(ink.min()))
+        if end - start <= 2 * need:
+            foot += [(row, x) for x in range(start, end)]
+    if not foot:
+        return points
+    return np.vstack([moved, np.array(foot, moved.dtype)])
+
+
+def gather(ink, overlap, along=False, scale=None):
     """Slide every loose part towards the rest of the name; negative overlap leaves a gap.
 
-    With `along`, letters move along the line only, so they stay on it; dots and marks always take the shortest way."""
+    With `along`, letters move along the line only, so they stay on it; dots and marks always take the shortest way.
+    With `scale` as well (the placed name's pixels per pixel here), letters that would run together are parted."""
     count, labels, stats, _ = cv2.connectedComponentsWithStats((ink > 127).astype(np.uint8), 8)
     if count <= 2:
         return ink
@@ -243,12 +292,21 @@ def gather(ink, overlap, along=False):
         step = np.round(step * (1 + overlap / max(length, 1))).astype(int)
         moved = points + step
         if along and stats[part, cv2.CC_STAT_HEIGHT] >= tall:
-            moved = sideways(points, body, int(-overlap))
-            if moved is None:
-                moved = points + step
+            slide = sideways(points, body, int(-overlap))
+            if slide is not None:
+                moved = points + np.array([0, slide[0]])
+                if scale:
+                    moved = parted(moved, body, distance, slide[1], scale)
         moved = np.clip(moved, 0, np.array(body.shape) - 1)
         body[moved[:, 0], moved[:, 1]] = 255
     return body
+
+
+def fit(word):
+    """The centre and scale that bring the name's outermost strokes REACH into the ring once it is thickened."""
+    ys, xs = np.nonzero(word > 127)
+    (cx, cy), radius = cv2.minEnclosingCircle(cv2.convexHull(np.column_stack([xs, ys]).astype(np.int32)))
+    return cx, cy, (IN + REACH - THICKEN) * S / radius
 
 
 def place_name(word, along=False):
@@ -256,14 +314,16 @@ def place_name(word, along=False):
     unit_px = 86 * S / word.shape[1] if word.shape[1] >= word.shape[0] else 86 * S / word.shape[0]
     size = max(1, int(word.shape[1] * unit_px)), max(1, int(word.shape[0] * unit_px))
     word = np.pad(cv2.resize(word, size, interpolation=cv2.INTER_AREA), 20 * S)
-    word = gather(word, -TOUCH * S, along)
-    ys, xs = np.nonzero(word > 127)
-    (cx, cy), radius = cv2.minEnclosingCircle(cv2.convexHull(np.column_stack([xs, ys]).astype(np.int32)))
-    # The thickening below adds 0.55 mm all round.
-    scale = (IN + REACH - 0.55) * S / radius
+    # Slits are sized for the final scale, known only once the letters are in place. Gathering draws the name in, so
+    # the scale before it is too small and the slits come out too wide; gathering again at the scale it gave leaves
+    # them close to SLIT.
+    gathered = gather(word, -TOUCH * S, along, fit(word)[2])
+    if along:
+        gathered = gather(word, -TOUCH * S, along, fit(gathered)[2])
+    cx, cy, scale = fit(gathered)
     matrix = np.float32([[scale, 0, C - cx * scale], [0, scale, C - cy * scale]])
-    layer = cv2.warpAffine(word, matrix, (SIDE, SIDE), flags=cv2.INTER_LINEAR)
-    return cv2.dilate(layer, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(1.1 * S) | 1,) * 2))
+    layer = cv2.warpAffine(gathered, matrix, (SIDE, SIDE), flags=cv2.INTER_LINEAR)
+    return cv2.dilate(layer, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(2 * THICKEN * S) | 1,) * 2))
 
 
 def bridge(solid):
@@ -401,7 +461,7 @@ def solidify(mask):
     """The drawing made one sound piece: (solid, struts added, parts still weak)."""
     solid = (cv2.GaussianBlur(mask, (9, 9), 0) > 127).astype(np.uint8)
     # Slits narrower than the cut can resolve are closed.
-    solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, disc(0.5))
+    solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, disc(CLOSE))
     struts = bridge(solid)
     fill_specks(solid)
     weak = reinforce(solid)
