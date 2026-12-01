@@ -411,6 +411,24 @@ def grips(layer):
     return sorted(float(a) / GRIP_BAND for a in areas if a > 0.1)
 
 
+def thinnest(solid):
+    """The piece's thinnest neck in design mm, to 0.1: the widest neck test that every part still passes (up to 3)."""
+    depth = cv2.distanceTransform(solid, cv2.DIST_L2, 5)
+
+    def holds(tenths):
+        core = (depth > tenths * S / 20).astype(np.uint8)
+        areas = np.sort(cv2.connectedComponentsWithStats(core, 8)[2][1:, cv2.CC_STAT_AREA])
+        return len(areas) < 2 or areas[-2] <= LOOSE * S ** 2
+
+    low, high = 0, 30  # holds(low) is taken as true; the answer lies in [low, high]
+    if holds(high):
+        return high / 10
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if holds(middle) else (low, middle)
+    return low / 10
+
+
 def compose(word, size_mm=120, along=False):
     """Build the piece from a name ink mask; `along` keeps separate letters on their line (see runs_along)."""
     layer = place_name(word, along)
@@ -451,7 +469,7 @@ def compose(word, size_mm=120, along=False):
             'preview': 'data:image/png;base64,' + base64.b64encode(png.getvalue()).decode(),
             'widthMm': round(float(width), 1), 'heightMm': round(float(height), 1),
             'holes': len(shapes) - 1, 'pieces': int(pieces), 'weakParts': int(weak), 'struts': struts,
-            'grips': [round(float(w * scale), 1) for w in grips(layer)]}
+            'grips': [round(float(w * scale), 1) for w in grips(layer)], 'neckMm': round(thinnest(solid) * float(scale), 2)}
 
 
 def design(data):
