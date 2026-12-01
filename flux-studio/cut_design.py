@@ -26,6 +26,7 @@ GROW = 1.2  # mm added on every side of a thin joint that holds a part
 WAY = 12  # mm: a thin joint longer than this is widened whole
 REACH = 2.5  # how far the name's outermost strokes enter the ring
 TOUCH = 0.6  # gap left between name parts before thickening, so dots touch yet stay readable
+MARK = 0.25  # a part shorter than this share of the name's height is a dot or a mark, not a letter
 FONTS = ('Aldhabi', 'DecoType Thuluth', 'Andalus', 'Sakkal Majalla', 'Traditional Arabic')
 SIZE_MM = (80, 280)  # longest side of the finished piece
 MAX_NAME = 30
@@ -62,6 +63,12 @@ def clean_name(text):
     if any(unicodedata.category(c)[0] not in 'LMNPZ' for c in text):
         raise ValueError('الاسم يقبل الحروف والأرقام وعلامات الترقيم فقط.')
     return text
+
+
+def runs_along(text):
+    """Whether separate letters should slide along the line: Latin letters and digits sit on one line and are drawn
+    apart, while Arabic non-joining letters sit at different heights and already move the shortest way."""
+    return not any(unicodedata.bidirectional(c) in ('R', 'AL') for c in text)
 
 
 def render_name(text, font):
@@ -186,12 +193,36 @@ def floral_ring():
     return mask
 
 
-def gather(ink, overlap):
-    """Slide every loose dot or letter towards the rest of the name; negative overlap leaves a gap."""
+def sideways(points, body, gap):
+    """The part moved along its rows until it is `gap` pixels from the body on the nearer side; None if no row meets it."""
+    top, bottom = int(points[:, 0].min()), int(points[:, 0].max())
+    band, width = body[top:bottom + 1] > 0, body.shape[1]
+    cols = np.arange(width, dtype=np.int16)
+    # For every pixel of the band: the nearest body column at or before it, and at or after it.
+    before = np.maximum.accumulate(np.where(band, cols, np.int16(-1)), axis=1)
+    after = np.minimum.accumulate(np.where(band, cols, np.int16(2 * width))[:, ::-1], axis=1)[:, ::-1]
+    y, x = points[:, 0] - top, points[:, 1]
+    left, right = before[y, x].astype(int), after[y, x].astype(int)
+    shifts = []
+    if (left >= 0).any():
+        shifts.append(-max(int((x - left)[left >= 0].min()) - 1 - gap, 0))
+    if (right < width).any():
+        shifts.append(max(int((right - x)[right < width].min()) - 1 - gap, 0))
+    if not shifts:
+        return None
+    return points + np.array([0, min(shifts, key=abs)])
+
+
+def gather(ink, overlap, along=False):
+    """Slide every loose part towards the rest of the name; negative overlap leaves a gap.
+
+    With `along`, letters move along the line only, so they stay on it; dots and marks always take the shortest way."""
     count, labels, stats, _ = cv2.connectedComponentsWithStats((ink > 127).astype(np.uint8), 8)
     if count <= 2:
         return ink
     main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    rows = np.nonzero((ink > 127).any(axis=1))[0]
+    tall = MARK * (rows[-1] - rows[0] + 1)
     body = np.where(labels == main, 255, 0).astype(np.uint8)
     loose = {i: np.column_stack(np.nonzero(labels == i)) for i in range(1, count) if i != main}
     while loose:
@@ -204,18 +235,23 @@ def gather(ink, overlap):
         end = targets[nearest[start[0], start[1]] - 1]
         step = end - start
         length = float(np.hypot(*step))
-        moved = points + np.round(step * (1 + overlap / max(length, 1))).astype(int)
+        step = np.round(step * (1 + overlap / max(length, 1))).astype(int)
+        moved = points + step
+        if along and stats[part, cv2.CC_STAT_HEIGHT] >= tall:
+            moved = sideways(points, body, int(-overlap))
+            if moved is None:
+                moved = points + step
         moved = np.clip(moved, 0, np.array(body.shape) - 1)
         body[moved[:, 0], moved[:, 1]] = 255
     return body
 
 
-def place_name(word):
+def place_name(word, along=False):
     """The name made one body, thickened, and sized so its outermost strokes enter the ring by themselves."""
     unit_px = 86 * S / word.shape[1] if word.shape[1] >= word.shape[0] else 86 * S / word.shape[0]
     size = max(1, int(word.shape[1] * unit_px)), max(1, int(word.shape[0] * unit_px))
     word = np.pad(cv2.resize(word, size, interpolation=cv2.INTER_AREA), 20 * S)
-    word = gather(word, -TOUCH * S)
+    word = gather(word, -TOUCH * S, along)
     ys, xs = np.nonzero(word > 127)
     (cx, cy), radius = cv2.minEnclosingCircle(cv2.convexHull(np.column_stack([xs, ys]).astype(np.int32)))
     # The thickening below adds 0.55 mm all round.
@@ -362,9 +398,9 @@ def fine_strokes(layer):
     return float(np.percentile(2 * depth[middle] / S, 5))
 
 
-def compose(word, size_mm=120):
-    """Build the piece from a name ink mask."""
-    layer = place_name(word)
+def compose(word, size_mm=120, along=False):
+    """Build the piece from a name ink mask; `along` keeps separate letters on their line (see runs_along)."""
+    layer = place_name(word, along)
     if fine_strokes(layer) < NECK:
         raise ValueError('الاسم أطول من أن يتسع لهذا الإطار: تصغر حروفه حتى تصير خطوطها أرفع من أن تُقص بأمان. '
                          'اختصره أو جرّب خطًّا آخر.')
@@ -410,4 +446,4 @@ def design(data):
     size = data.get('sizeMm', 120)
     if isinstance(size, bool) or not isinstance(size, (int, float)) or not SIZE_MM[0] <= size <= SIZE_MM[1]:
         raise ValueError(f'المقاس من {SIZE_MM[0]} إلى {SIZE_MM[1]} مم.')
-    return compose(render_name(name, data.get('font', FONTS[0])), float(size))
+    return compose(render_name(name, data.get('font', FONTS[0])), float(size), runs_along(name))

@@ -48,6 +48,22 @@ class ComposeTests(unittest.TestCase):
             cut_design.compose(ink)
 
 
+    def test_latin_letters_slide_along_their_line_and_arabic_ones_take_the_shortest_way(self):
+        body = np.zeros((400, 900), np.uint8)
+        cv2.rectangle(body, (0, 0), (99, 399), 255, -1)
+        cv2.rectangle(body, (0, 340), (899, 399), 255, -1)  # the nearest way from the letter is straight down
+        ink = body.copy()
+        cv2.rectangle(ink, (600, 100), (699, 300), 255, -1)
+
+        def rows(image):
+            ys = np.nonzero((image > 0) & (body == 0))[0]
+            return int(ys.min()), int(ys.max())
+        self.assertEqual(rows(cut_design.gather(ink, -18, along=True)), (100, 300))
+        self.assertNotEqual(rows(cut_design.gather(ink, -18)), (100, 300))
+        self.assertEqual([cut_design.runs_along(t) for t in ('Ali', '٢٠٢٦', 'A&M', 'علي', 'Ali علي')],
+                         [True, True, True, False, False])
+
+
 class ReinforceTests(unittest.TestCase):
     def test_a_part_held_by_a_thin_neck_is_widened_where_it_is(self):
         mm = cut_design.S
