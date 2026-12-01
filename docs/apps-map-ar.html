@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>خريطة التطبيقات</title>
+<style>
+body{margin:0 auto;max-inline-size:70rem;padding:1.5rem 1rem;font:1rem/1.8 "IBM Plex Sans Arabic","Segoe UI",Tahoma,sans-serif;color:#1b1f24;background:#fff;text-align:right}
+h1{font-size:1.6rem}h2{font-size:1.2rem;margin-block-start:2rem}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;inline-size:100%}
+th,td{border:1px solid #c9ced6;padding:.5rem .7rem;text-align:right;vertical-align:top}
+th{background:#eef1f5}
+a{color:#0b5cad}
+bdi,code{direction:ltr;unicode-bidi:isolate}
+@media print{body{max-inline-size:none;font-size:10pt}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<h1>خريطة التطبيقات (2026-11-28)</h1>
+<p>تطبيقك الحالي هو <strong>مسار · FLUX</strong>. الباقي أدوات أقدم أو متخصصة تعمل منفصلة.</p>
+
+<h2>ما يفتحه المستخدم</h2>
+<div class="wrap"><table>
+<thead><tr><th>التطبيق</th><th>طبيعته</th><th>وظيفته</th><th>ارتباطه</th><th>متى تستعمله</th></tr></thead>
+<tbody>
+<tr><td><a href="http://127.0.0.1:8770/prepare">مسار · FLUX (8770)</a></td><td>التطبيق الحالي، استوديو</td><td>توليد الصور وتعديلها بـFLUX، تجهيزها واعتمادها، ثم مسارات القلم</td><td>يمرّر طلبات الحسابات والمشاريع والمهام إلى 8780. يستورد شيفرة مرسم وتريس للتجهيز والمسارات</td><td>عملك اليومي</td></tr>
+<tr><td><a href="http://127.0.0.1:8770/projects">مشاريعي (8770)</a></td><td>صفحة داخل مسار</td><td>الدخول، المشاريع، سجل التوليد</td><td>تعتمد على خادم 8780 وقاعدة البيانات</td><td>الدخول ومراجعة السجل</td></tr>
+<tr><td><a href="http://127.0.0.1:8765/">مرسم (8765)</a></td><td>التطبيق الأصلي، منفصل</td><td>رسم خطي، مسارات قلم، محاكاة ذراع الرسم</td><td>لا دخول ولا حفظ في مشاريعك. محركاته يستعملها مسار</td><td>معاينة حركة القلم</td></tr>
+<tr><td><a href="http://127.0.0.1:8765/laser.html">تجهيز الليزر (8765)</a></td><td>صفحة داخل مرسم</td><td>ملف نقش PNG أو خطوط SVG لجهاز xTool P2S</td><td>غير مربوط بمسار</td><td>قبل فتح xTool Studio</td></tr>
+<tr><td><a href="http://127.0.0.1:8771/">حافّة (8771)</a></td><td>مختبر مستقل</td><td>استخراج الحواف بـOpenCV وإخراج PNG</td><td>غير مربوط</td><td>تجارب الحواف</td></tr>
+<tr><td><a href="http://127.0.0.1:8767/">تريس (8767)</a></td><td>أداة مستقلة</td><td>تجهيز الصورة ثم تحويلها إلى SVG</td><td>غير مربوط بالحسابات. محرك تجهيزه يستعمله مسار</td><td>تحويل شعار أو رسم إلى SVG</td></tr>
+<tr><td><a href="http://127.0.0.1:8769/prepare">أنبوب مسار (8769)</a></td><td>نسخة أقدم من «مسار» تحمل الاسم نفسه</td><td>تجهيز، ثم نموذج Lineart الدقيق، ثم مسارات القلم</td><td>غير مربوط بالحسابات. يستعمل محرك تجهيز تريس</td><td>عند الحاجة إلى Lineart فقط</td></tr>
+</tbody></table></div>
+
+<h2>ما يعمل خلف الستار</h2>
+<div class="wrap"><table>
+<thead><tr><th>المكوّن</th><th>وظيفته</th><th>يتصل بـ</th></tr></thead>
+<tbody>
+<tr><td>خادم الحسابات (8780)، Django</td><td>الدخول، المشاريع، الملفات، المهام، النسخ والاعتماد، التدقيق. لوحة المشرف: <a href="http://127.0.0.1:8780/admin/">/admin</a></td><td>قاعدة البيانات</td></tr>
+<tr><td>العامل <code>run_jobs</code></td><td>ينفذ مهام التوليد واحدة واحدة على كرت الشاشة</td><td>القاعدة ومحرك FLUX</td></tr>
+<tr><td>PostgreSQL (5432)، قاعدة <code>masar</code></td><td>حفظ البيانات</td><td>خادم الحسابات والعامل</td></tr>
+<tr><td>النسخ الاحتياطي <code>manage.py backup</code></td><td>نسخ القاعدة والملفات واختبار استعادتها، بتشغيل يدوي</td><td><bdi>%USERPROFILE%\masar-backups</bdi></td></tr>
+</tbody></table></div>
+
+<h2>مسار الطلب</h2>
+<p><bdi dir="rtl">المتصفح ← استوديو 8770 ← خادم الحسابات 8780 ← قاعدة <code>masar</code> ← العامل ← FLUX ← النتيجة في سجل المشروع</bdi></p>
+
+<h2>ما لم يُبنَ بعد</h2>
+<ul>
+<li>الليزر داخل مسار (المرحلة 2).</li>
+<li>الرسم الخطي والمسارات مهامَّ في العامل (المرحلة 3).</li>
+<li>واجهة واحدة وإيقاف 8765 (المرحلة 4).</li>
+<li>أزرار للنسخ والاعتماد: موجودة في الخادم فقط.</li>
+</ul>
+<p>مصدر المعلومات: ملفات <code>README.md</code> وشيفرة الخوادم في المستودع. المنفذ 8766 يشغله مشروع <code>sima</code> وليس من هذه التطبيقات.</p>
+</body>
+</html>
