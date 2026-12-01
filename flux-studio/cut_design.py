@@ -27,6 +27,7 @@ WAY = 12  # mm: a thin joint longer than this is widened whole
 REACH = 2.5  # how far the name's outermost strokes enter the ring
 TOUCH = 0.6  # gap left between name parts before thickening, so dots touch yet stay readable
 MARK = 0.25  # a part shorter than this share of the name's height is a dot or a mark, not a letter
+GRIP_BAND = 0.3  # mm of the ring's inner edge in which the name's joints with the ring are measured
 FONTS = ('Sakkal Majalla', 'Aldhabi', 'DecoType Thuluth', 'Andalus', 'Traditional Arabic')  # the first is the default
 SIZE_MM = (80, 280)  # longest side of the finished piece
 MAX_NAME = 30
@@ -398,6 +399,18 @@ def fine_strokes(layer):
     return float(np.percentile(2 * depth[middle] / S, 5))
 
 
+def grips(layer):
+    """Where the name enters the ring: the width of each joint along the ring's inner edge, in design mm."""
+    ys, xs = np.nonzero(layer > 127)
+    radius = np.hypot(xs - C, ys - C) / S
+    edge = (radius >= IN + 0.1) & (radius <= IN + 0.1 + GRIP_BAND)
+    band = np.zeros(layer.shape, np.uint8)
+    band[ys[edge], xs[edge]] = 1
+    count, _, stats, _ = cv2.connectedComponentsWithStats(band, 8)
+    areas = stats[1:, cv2.CC_STAT_AREA] / S ** 2
+    return sorted(float(a) / GRIP_BAND for a in areas if a > 0.1)
+
+
 def compose(word, size_mm=120, along=False):
     """Build the piece from a name ink mask; `along` keeps separate letters on their line (see runs_along)."""
     layer = place_name(word, along)
@@ -437,7 +450,8 @@ def compose(word, size_mm=120, along=False):
     return {'svg': svg(False), 'mirroredSvg': svg(True),
             'preview': 'data:image/png;base64,' + base64.b64encode(png.getvalue()).decode(),
             'widthMm': round(float(width), 1), 'heightMm': round(float(height), 1),
-            'holes': len(shapes) - 1, 'pieces': int(pieces), 'weakParts': int(weak), 'struts': struts}
+            'holes': len(shapes) - 1, 'pieces': int(pieces), 'weakParts': int(weak), 'struts': struts,
+            'grips': [round(float(w * scale), 1) for w in grips(layer)]}
 
 
 def design(data):

@@ -27,6 +27,7 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual((piece['pieces'], max(piece['widthMm'], piece['heightMm'])), (1, 150.0))
         self.assertIn(f'width="{piece["widthMm"]:.1f}', piece['svg'])
         self.assertTrue(piece['preview'].startswith('data:image/png;base64,'))
+        self.assertGreaterEqual(len(piece['grips']), 2)  # the name enters the ring on both sides
         first = [float(re.search(r'M([\d.]+),', piece[key]).group(1)) for key in ('svg', 'mirroredSvg')]
         self.assertAlmostEqual(sum(first), piece['widthMm'], delta=0.1)
 
