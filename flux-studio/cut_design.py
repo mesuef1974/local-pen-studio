@@ -21,11 +21,17 @@ C = SIDE // 2
 IN, OUT = 45.0, 53.0
 MID = (IN + OUT) / 2
 NECK = 1.6
+LOOSE = 0.5  # mm²: the smallest part, as the neck test leaves it, that is worth holding on to
+GROW = 1.2  # mm added on every side of a thin joint that holds a part
+WAY = 12  # mm: a thin joint longer than this is widened whole
 REACH = 2.5  # how far the name's outermost strokes enter the ring
 TOUCH = 0.6  # gap left between name parts before thickening, so dots touch yet stay readable
-FONTS = ('Aldhabi', 'DecoType Thuluth', 'Andalus', 'Sakkal Majalla', 'Traditional Arabic')
+MARK = 0.25  # a part shorter than this share of the name's height is a dot or a mark, not a letter
+GRIP_BAND = 0.3  # mm of the ring's inner edge in which the name's joints with the ring are measured
+FONTS = ('Sakkal Majalla', 'Aldhabi', 'DecoType Thuluth', 'Andalus', 'Traditional Arabic')  # the first is the default
 SIZE_MM = (80, 280)  # longest side of the finished piece
 MAX_NAME = 30
+SYMBOLS = '+\u2665'  # plus and heart: common on gifts, and drawn by all five fonts
 
 # Text and font travel as code points, so nothing the user types is read as PowerShell.
 RENDER = r'''$ErrorActionPreference = 'Stop'
@@ -56,9 +62,18 @@ def clean_name(text):
     text = ' '.join(unicodedata.normalize('NFC', text).split())
     if not 0 < len(text) <= MAX_NAME:
         raise ValueError(f'الاسم من حرف إلى {MAX_NAME} حرفًا.')
-    if any(unicodedata.category(c)[0] not in 'LMNPZ' for c in text):
-        raise ValueError('الاسم يقبل الحروف والأرقام وعلامات الترقيم فقط.')
+    if any(unicodedata.category(c)[0] not in 'LMNPZ' and c not in SYMBOLS for c in text):
+        raise ValueError('الاسم يقبل الحروف والأرقام وعلامات الترقيم و«+» و«♥» فقط.')
+    # The tatweel only stretches a letter, so on its own it is not one.
+    if not any(unicodedata.category(c)[0] in 'LN' and c != '\u0640' for c in text):
+        raise ValueError('اكتب في الاسم حرفًا أو رقمًا واحدًا على الأقل.')
     return text
+
+
+def runs_along(text):
+    """Whether separate letters should slide along the line: Latin letters and digits sit on one line and are drawn
+    apart, while Arabic non-joining letters sit at different heights and already move the shortest way."""
+    return not any(unicodedata.bidirectional(c) in ('R', 'AL') for c in text)
 
 
 def render_name(text, font):
@@ -183,12 +198,36 @@ def floral_ring():
     return mask
 
 
-def gather(ink, overlap):
-    """Slide every loose dot or letter towards the rest of the name; negative overlap leaves a gap."""
+def sideways(points, body, gap):
+    """The part moved along its rows until it is `gap` pixels from the body on the nearer side; None if no row meets it."""
+    top, bottom = int(points[:, 0].min()), int(points[:, 0].max())
+    band, width = body[top:bottom + 1] > 0, body.shape[1]
+    cols = np.arange(width, dtype=np.int16)
+    # For every pixel of the band: the nearest body column at or before it, and at or after it.
+    before = np.maximum.accumulate(np.where(band, cols, np.int16(-1)), axis=1)
+    after = np.minimum.accumulate(np.where(band, cols, np.int16(2 * width))[:, ::-1], axis=1)[:, ::-1]
+    y, x = points[:, 0] - top, points[:, 1]
+    left, right = before[y, x].astype(int), after[y, x].astype(int)
+    shifts = []
+    if (left >= 0).any():
+        shifts.append(-max(int((x - left)[left >= 0].min()) - 1 - gap, 0))
+    if (right < width).any():
+        shifts.append(max(int((right - x)[right < width].min()) - 1 - gap, 0))
+    if not shifts:
+        return None
+    return points + np.array([0, min(shifts, key=abs)])
+
+
+def gather(ink, overlap, along=False):
+    """Slide every loose part towards the rest of the name; negative overlap leaves a gap.
+
+    With `along`, letters move along the line only, so they stay on it; dots and marks always take the shortest way."""
     count, labels, stats, _ = cv2.connectedComponentsWithStats((ink > 127).astype(np.uint8), 8)
     if count <= 2:
         return ink
     main = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    rows = np.nonzero((ink > 127).any(axis=1))[0]
+    tall = MARK * (rows[-1] - rows[0] + 1)
     body = np.where(labels == main, 255, 0).astype(np.uint8)
     loose = {i: np.column_stack(np.nonzero(labels == i)) for i in range(1, count) if i != main}
     while loose:
@@ -201,18 +240,23 @@ def gather(ink, overlap):
         end = targets[nearest[start[0], start[1]] - 1]
         step = end - start
         length = float(np.hypot(*step))
-        moved = points + np.round(step * (1 + overlap / max(length, 1))).astype(int)
+        step = np.round(step * (1 + overlap / max(length, 1))).astype(int)
+        moved = points + step
+        if along and stats[part, cv2.CC_STAT_HEIGHT] >= tall:
+            moved = sideways(points, body, int(-overlap))
+            if moved is None:
+                moved = points + step
         moved = np.clip(moved, 0, np.array(body.shape) - 1)
         body[moved[:, 0], moved[:, 1]] = 255
     return body
 
 
-def place_name(word):
+def place_name(word, along=False):
     """The name made one body, thickened, and sized so its outermost strokes enter the ring by themselves."""
     unit_px = 86 * S / word.shape[1] if word.shape[1] >= word.shape[0] else 86 * S / word.shape[0]
     size = max(1, int(word.shape[1] * unit_px)), max(1, int(word.shape[0] * unit_px))
     word = np.pad(cv2.resize(word, size, interpolation=cv2.INTER_AREA), 20 * S)
-    word = gather(word, -TOUCH * S)
+    word = gather(word, -TOUCH * S, along)
     ys, xs = np.nonzero(word > 127)
     (cx, cy), radius = cv2.minEnclosingCircle(cv2.convexHull(np.column_stack([xs, ys]).astype(np.int32)))
     # The thickening below adds 0.55 mm all round.
@@ -249,42 +293,178 @@ def bridge(solid):
         added += 1
 
 
+def disc(mm):
+    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(mm * S) | 1,) * 2)
+
+
+def reach(mm):
+    """The radius of disc(mm) in pixels."""
+    return (round(mm * S) | 1) // 2
+
+
+# Wide discs are applied by distance rather than by kernel: the same shape, many times faster on the whole piece.
+def grown(mask, mm):
+    """`mask` (0/1) dilated by disc(mm)."""
+    return (cv2.distanceTransform(1 - mask, cv2.DIST_L2, 5) <= reach(mm)).astype(np.uint8)
+
+
+def shrunk(mask, mm):
+    """`mask` (0/1) eroded by disc(mm): what is left after the neck test of width mm."""
+    return (cv2.distanceTransform(mask, cv2.DIST_L2, 5) > reach(mm)).astype(np.uint8)
+
+
+def around(stats, i, pad, shape):
+    """The box of component i, padded and kept inside the image."""
+    x, y, w, h = (int(v) for v in stats[i, :4])
+    return slice(max(y - pad, 0), min(y + h + pad, shape[0])), slice(max(x - pad, 0), min(x + w + pad, shape[1]))
+
+
+def shortest(stroke, start, goal, limit):
+    """Pixels of the shortest way through `stroke` from `start` to `goal` (all masks of one box), or None."""
+    touch = np.ones((3, 3), np.uint8)
+    step = np.full(stroke.shape, -1, np.int32)
+    front = start & stroke
+    step[front > 0] = 0
+    for k in range(1, limit):
+        if (front & goal).any():
+            break
+        front = cv2.dilate(front, touch) & stroke & (step < 0)
+        if not front.any():
+            return None
+        step[front > 0] = k
+    else:
+        return None
+    y, x = (int(v[0]) for v in np.nonzero(front & goal))
+    way = np.zeros_like(stroke)
+    while True:
+        way[y, x] = 1
+        if step[y, x] == 0:
+            return way
+        window = step[max(y - 1, 0):y + 2, max(x - 1, 0):x + 2]
+        dy, dx = (int(v[0]) for v in np.nonzero(window == step[y, x] - 1))
+        y, x = max(y - 1, 0) + dy, max(x - 1, 0) + dx
+
+
+def joints(solid, labels, stats, loose):
+    """The material through which each loose part is held: the thin way to the rest, or the point where they meet."""
+    touch, pad = np.ones((3, 3), np.uint8), int(NECK * S) + 2
+    thin = solid & (1 - grown((labels > 0).astype(np.uint8), NECK))
+    _, marks, marked, _ = cv2.connectedComponentsWithStats(thin, 8)
+    found, chosen = np.zeros_like(solid), set()
+
+    def held(area, keep):
+        """Material in the box that belongs to the parts `keep` picks and is thick enough to pass the neck test."""
+        return grown(keep(labels[area]).astype(np.uint8), NECK) & solid[area]
+
+    for i in loose:
+        area = around(stats, i, pad, solid.shape)
+        rim = cv2.dilate(held(area, lambda part: part == i), touch)
+        # A thin stroke that runs from this part to another is widened along its shortest way between them only;
+        # a thin tip that leads nowhere is left alone.
+        for t in set(np.unique(marks[area][(rim > 0) & (thin[area] > 0)]).tolist()) - {0} - chosen:
+            near = around(marked, t, pad, solid.shape)
+            stroke = (marks[near] == t).astype(np.uint8)
+            start = cv2.dilate(held(near, lambda part: part == i), touch)
+            goal = cv2.dilate(held(near, lambda part: (part > 0) & (part != i)), touch)
+            if not (stroke & goal).any():
+                continue
+            way = shortest(stroke, start, goal, int(WAY * S))
+            found[near] |= stroke if way is None else way
+            chosen.add(t)
+        # Thick material can meet the part at a single point with no thin material between them.
+        found[area] |= rim & held(area, lambda part: (part > 0) & (part != i))
+    return found
+
+
 def reinforce(solid):
-    """Widen anything held only by a neck thinner than NECK. Returns how many parts are still weak."""
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(NECK * S) | 1,) * 2)
+    """Widen, where they are, the thin joints that hold a part by less than NECK. Returns how many parts stay weak.
+
+    The joint itself is thickened, so a part is never tied to the body by a new stroke across empty space."""
     for attempt in range(5):
-        count, labels, stats, _ = cv2.connectedComponentsWithStats(cv2.erode(solid, kernel), 8)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(shrunk(solid, NECK), 8)
         if count <= 2:
             return 0
         body = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
-        loose = [i for i in range(1, count) if i != body and stats[i, cv2.CC_STAT_AREA] > 4 * S ** 2]
+        loose = [i for i in range(1, count) if i != body and stats[i, cv2.CC_STAT_AREA] > LOOSE * S ** 2]
         if not loose or attempt == 4:
             return len(loose)
-        distance, nearest = cv2.distanceTransformWithLabels((labels != body).astype(np.uint8), cv2.DIST_L2, 5,
-                                                            labelType=cv2.DIST_LABEL_PIXEL)
-        zy, zx = np.nonzero(labels == body)
-        for i in loose:
-            qy, qx = np.nonzero(labels == i)
-            best = int(np.argmin(distance[qy, qx]))
-            index = nearest[qy[best], qx[best]] - 1
-            cv2.line(solid, (int(qx[best]), int(qy[best])), (int(zx[index]), int(zy[index])), 1, int(2.6 * S))
+        found = joints(solid, labels, stats, loose)
+        if not found.any():
+            return len(loose)
+        ys, xs = np.nonzero(found)
+        pad = int(GROW * S) + 2
+        area = slice(max(ys.min() - pad, 0), ys.max() + pad + 1), slice(max(xs.min() - pad, 0), xs.max() + pad + 1)
+        solid[area] |= grown(found[area], 2 * GROW)
 
 
-def compose(word, size_mm=120):
-    """Build the piece from a name ink mask."""
-    mask = floral_ring()
-    np.maximum(mask, place_name(word), out=mask)
-
+def solidify(mask):
+    """The drawing made one sound piece: (solid, struts added, parts still weak)."""
     solid = (cv2.GaussianBlur(mask, (9, 9), 0) > 127).astype(np.uint8)
     # Slits narrower than the cut can resolve are closed.
-    solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE,
-                             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(0.5 * S) | 1,) * 2))
+    solid = cv2.morphologyEx(solid, cv2.MORPH_CLOSE, disc(0.5))
     struts = bridge(solid)
+    fill_specks(solid)
+    weak = reinforce(solid)
+    fill_specks(solid)  # a widened joint can close off a small pocket
+    return solid, struts, weak
+
+
+def fill_specks(solid):
+    """Fill the holes too small to cut cleanly (under 1.6×1.6 mm)."""
     found, hierarchy = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     for i, contour in enumerate(found):
         if hierarchy[0][i][3] >= 0 and cv2.contourArea(contour) < (1.6 * S) ** 2:
             cv2.drawContours(solid, [contour], -1, 1, -1)
-    weak = reinforce(solid)
+
+
+def fine_strokes(layer):
+    """How thin the name's thin strokes are: the 5th percentile of stroke width along their middle lines, in mm."""
+    ys, xs = np.nonzero(layer > 127)
+    name = (layer[ys.min():ys.max() + 1, xs.min():xs.max() + 1] > 127).astype(np.uint8)
+    depth = cv2.distanceTransform(np.pad(name, 2), cv2.DIST_L2, 5)
+    middle = (depth > 0) & (depth >= cv2.dilate(depth, np.ones((3, 3), np.uint8)) - 1e-3)
+    return float(np.percentile(2 * depth[middle] / S, 5))
+
+
+def grips(layer):
+    """Where the name enters the ring: the width of each joint along the ring's inner edge, in design mm."""
+    ys, xs = np.nonzero(layer > 127)
+    radius = np.hypot(xs - C, ys - C) / S
+    edge = (radius >= IN + 0.1) & (radius <= IN + 0.1 + GRIP_BAND)
+    band = np.zeros(layer.shape, np.uint8)
+    band[ys[edge], xs[edge]] = 1
+    count, _, stats, _ = cv2.connectedComponentsWithStats(band, 8)
+    areas = stats[1:, cv2.CC_STAT_AREA] / S ** 2
+    return sorted(float(a) / GRIP_BAND for a in areas if a > 0.1)
+
+
+def thinnest(solid):
+    """The piece's thinnest neck in design mm, to 0.1: the widest neck test that every part still passes (up to 3)."""
+    depth = cv2.distanceTransform(solid, cv2.DIST_L2, 5)
+
+    def holds(tenths):
+        core = (depth > reach(tenths / 10)).astype(np.uint8)  # the neck test of reinforce, at this width
+        areas = np.sort(cv2.connectedComponentsWithStats(core, 8)[2][1:, cv2.CC_STAT_AREA])
+        return len(areas) < 2 or areas[-2] <= LOOSE * S ** 2
+
+    low, high = 0, 30  # holds(low) is taken as true; the answer lies in [low, high]
+    if holds(high):
+        return high / 10
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if holds(middle) else (low, middle)
+    return low / 10
+
+
+def compose(word, size_mm=120, along=False):
+    """Build the piece from a name ink mask; `along` keeps separate letters on their line (see runs_along)."""
+    layer = place_name(word, along)
+    if fine_strokes(layer) < NECK:
+        raise ValueError('الاسم أطول من أن يتسع لهذا الإطار: تصغر حروفه حتى تصير خطوطها أرفع من أن تُقص بأمان. '
+                         'اختصره أو جرّب خطًّا آخر.')
+    mask = floral_ring()
+    np.maximum(mask, layer, out=mask)
+    solid, struts, weak = solidify(mask)
     pieces = cv2.connectedComponents(solid, connectivity=8)[0] - 1
 
     contours, _ = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
@@ -315,7 +495,8 @@ def compose(word, size_mm=120):
     return {'svg': svg(False), 'mirroredSvg': svg(True),
             'preview': 'data:image/png;base64,' + base64.b64encode(png.getvalue()).decode(),
             'widthMm': round(float(width), 1), 'heightMm': round(float(height), 1),
-            'holes': len(shapes) - 1, 'pieces': int(pieces), 'weakParts': int(weak), 'struts': struts}
+            'holes': len(shapes) - 1, 'pieces': int(pieces), 'weakParts': int(weak), 'struts': struts,
+            'grips': [round(float(w * scale), 1) for w in grips(layer)], 'neckMm': round(thinnest(solid) * float(scale), 2)}
 
 
 def design(data):
@@ -324,4 +505,4 @@ def design(data):
     size = data.get('sizeMm', 120)
     if isinstance(size, bool) or not isinstance(size, (int, float)) or not SIZE_MM[0] <= size <= SIZE_MM[1]:
         raise ValueError(f'المقاس من {SIZE_MM[0]} إلى {SIZE_MM[1]} مم.')
-    return compose(render_name(name, data.get('font', FONTS[0])), float(size))
+    return compose(render_name(name, data.get('font', FONTS[0])), float(size), runs_along(name))

@@ -2,6 +2,7 @@
 import re
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import cv2
@@ -26,6 +27,8 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual((piece['pieces'], max(piece['widthMm'], piece['heightMm'])), (1, 150.0))
         self.assertIn(f'width="{piece["widthMm"]:.1f}', piece['svg'])
         self.assertTrue(piece['preview'].startswith('data:image/png;base64,'))
+        self.assertGreaterEqual(len(piece['grips']), 2)  # the name enters the ring on both sides
+        self.assertGreaterEqual(piece['neckMm'], cut_design.NECK * 150 / 124 - 0.01)  # sized up with the piece
         first = [float(re.search(r'M([\d.]+),', piece[key]).group(1)) for key in ('svg', 'mirroredSvg')]
         self.assertAlmostEqual(sum(first), piece['widthMm'], delta=0.1)
 
@@ -40,15 +43,91 @@ class ComposeTests(unittest.TestCase):
         self.assertTrue(contact[:, 0].min() < 0 < contact[:, 0].max())
 
 
+    def test_a_name_too_long_for_the_frame_is_refused(self):
+        # A long thin line of text shrinks until its strokes are finer than the neck the cut can hold.
+        ink = np.zeros((40, 900), np.uint8)
+        cv2.rectangle(ink, (0, 18), (899, 20), 255, -1)
+        with self.assertRaisesRegex(ValueError, 'أطول من أن يتسع'):
+            cut_design.compose(ink)
+
+
+    def test_latin_letters_slide_along_their_line_and_arabic_ones_take_the_shortest_way(self):
+        body = np.zeros((400, 900), np.uint8)
+        cv2.rectangle(body, (0, 0), (99, 399), 255, -1)
+        cv2.rectangle(body, (0, 340), (899, 399), 255, -1)  # the nearest way from the letter is straight down
+        ink = body.copy()
+        cv2.rectangle(ink, (600, 100), (699, 300), 255, -1)
+
+        def rows(image):
+            ys = np.nonzero((image > 0) & (body == 0))[0]
+            return int(ys.min()), int(ys.max())
+        self.assertEqual(rows(cut_design.gather(ink, -18, along=True)), (100, 300))
+        self.assertNotEqual(rows(cut_design.gather(ink, -18)), (100, 300))
+        self.assertEqual([cut_design.runs_along(t) for t in ('Ali', '٢٠٢٦', 'A&M', 'علي', 'Ali علي')],
+                         [True, True, True, False, False])
+
+
+class ReinforceTests(unittest.TestCase):
+    def test_a_part_held_by_a_thin_neck_is_widened_where_it_is(self):
+        mm = cut_design.S
+        solid = np.zeros((40 * mm, 60 * mm), np.uint8)
+        cv2.rectangle(solid, (0, 0), (25 * mm, 40 * mm), 1, -1)
+        cv2.circle(solid, (40 * mm, 20 * mm), 8 * mm, 1, -1)
+        cv2.line(solid, (25 * mm, 20 * mm), (32 * mm, 20 * mm), 1, int(0.6 * mm))  # the neck
+        cv2.line(solid, (25 * mm, 5 * mm), (31 * mm, 5 * mm), 1, int(0.5 * mm))  # a thin tip that holds nothing
+        before = solid.copy()
+        self.assertEqual(cut_design.reinforce(solid), 0)
+        core = cut_design.shrunk(solid, cut_design.NECK)
+        self.assertEqual(cv2.connectedComponents(core, connectivity=8)[0] - 1, 1)
+        ys, xs = np.nonzero(solid > before)
+        self.assertTrue((xs.min() >= 23 * mm) and (xs.max() <= 34 * mm), 'ink added away from the neck')
+        self.assertTrue((ys.min() >= 17 * mm) and (ys.max() <= 23 * mm), 'ink added away from the neck')
+
+
+    def test_the_frame_alone_holds_together(self):
+        # Every part of the frame survives the neck test, so no leaf hangs by a point.
+        solid, _, weak = cut_design.solidify(cut_design.floral_ring())
+        self.assertEqual(weak, 0)
+        core = cut_design.shrunk(solid, cut_design.NECK)
+        count, _, stats, _ = cv2.connectedComponentsWithStats(core, 8)
+        areas = sorted(stats[1:, cv2.CC_STAT_AREA], reverse=True)
+        self.assertTrue(all(a <= cut_design.LOOSE * cut_design.S ** 2 for a in areas[1:]), areas[:4])
+        # Widening the joints leaves no pocket too small to cut.
+        contours, hierarchy = cv2.findContours(solid, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+        smallest = min(cv2.contourArea(c) for i, c in enumerate(contours) if hierarchy[0][i][3] >= 0)
+        self.assertGreaterEqual(smallest, (1.6 * cut_design.S) ** 2)
+
+    def test_the_neck_test_by_distance_matches_the_disc(self):
+        shape = np.zeros((600, 600), np.uint8)
+        cv2.circle(shape, (300, 300), 200, 1, -1)
+        cv2.line(shape, (0, 300), (599, 120), 0, 40)
+        cv2.line(shape, (40, 0), (520, 599), 1, 47)
+        for mm in (cut_design.NECK, 2 * cut_design.GROW):
+            for fast, slow in ((cut_design.shrunk, cv2.erode), (cut_design.grown, cv2.dilate)):
+                differ = np.count_nonzero(fast(shape, mm) != slow(shape, cut_design.disc(mm)))
+                self.assertLess(differ, 0.005 * shape.size, (mm, fast.__name__))
+
+
 class RequestTests(unittest.TestCase):
     def test_bad_requests_are_refused_before_rendering(self):
-        bad = [{}, {'name': ' '}, {'name': 'a' * 31}, {'name': 'a\x00'}, {'name': 'مسك', 'sizeMm': 20},
+        bad = [{}, {'name': ' '}, {'name': 'a' * 31}, {'name': 'a\x00'}, {'name': '.'}, {'name': '\u0640'},
+               {'name': '\u2665 +'}, {'name': 'a\u2605'}, {'name': 'مسك', 'sizeMm': 20},
                {'name': 'مسك', 'sizeMm': True}, {'name': 'مسك', 'sizeMm': float('nan')}]
         with patch.object(cut_design, 'render_name') as render:
             for data in bad:
                 with self.subTest(data=data), self.assertRaises(ValueError):
                     cut_design.design(data)
         render.assert_not_called()
+
+    def test_gift_symbols_are_accepted_with_a_letter(self):
+        names = ('S+M', ' سارة  \u2665 ', 'محـــمد')
+        self.assertEqual([cut_design.clean_name(n) for n in names], ['S+M', 'سارة \u2665', 'محـــمد'])
+
+    def test_the_page_offers_the_same_fonts_with_the_same_default(self):
+        page = (Path(__file__).parent / 'cut.html').read_text(encoding='utf-8')
+        offered = re.findall(r'<option[^>]*>([^<]+)</option>', re.search(r'<select name="font">(.*?)</select>', page).group(1))
+        self.assertEqual(tuple(offered), cut_design.FONTS)
+        self.assertEqual(cut_design.FONTS[0], 'Sakkal Majalla')
 
     def test_unknown_font_is_refused(self):
         with self.assertRaises(ValueError):
