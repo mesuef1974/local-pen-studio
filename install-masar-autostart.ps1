@@ -18,6 +18,7 @@ $action=New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument "-N
 $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 # The task runs as the signed-in user without elevation: the servers need no administrator rights.
 $principal=New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-$settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+# Task Scheduler's defaults refuse to start a task on battery and stop it when the charger is unplugged: a laptop needs both off.
+$settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
 Write-Output "PostgreSQL now starts with Windows, and the task '$task' runs start-masar.ps1 at sign-in."
