@@ -19,7 +19,7 @@ OUT = HERE / "backing"
 OFFSET = 3.0  # هامش اللوح حول الإطار من كل جهة، بالمليمتر
 CLOSE = 4.0   # نصف قطر التنعيم: يملأ الفجوات الأضيق من ضعفه فيستقيم الحدّ
 # ثقوب التعليق تُفتح في الخلفية أيضًا كي لا يسدّها اللوح: أعلى ثقب في الإطار
-HANG = {"lantern"}
+HANG = {"lantern", "ramadan-bauble"}
 
 
 def rings(svg_path):
@@ -114,7 +114,7 @@ def centred(geom, ref):
 def jobs():
     """(الاسم، ملفات الطبقات من الأسفل إلى الأعلى)."""
     out = []
-    for folder in (HERE, HERE / "v2"):
+    for folder in (HERE, HERE / "v2", HERE / "v3"):
         for svg in sorted(folder.glob("misk-frame-*mm.svg")):
             name = re.sub(r"^misk-frame-|-\d+mm$", "", svg.stem)
             if "-layer" in name:
@@ -127,7 +127,8 @@ def jobs():
     return out
 
 
-def main(only):
+def main(only, sheet_name=None):
+    """only: أسماء بعينها (فارغة = الكل). sheet_name: اسم لوحة منفصلة لما بُني (الافتراضي للكل وحده)."""
     OUT.mkdir(exist_ok=True)
     previews, bad = [], 0
     for name, files in jobs():
@@ -152,15 +153,20 @@ def main(only):
         bad += not ok
         print(f"{'OK  ' if ok else 'FAIL'} {name}: {w:.1f}x{h:.1f} mm, frame offset=({-bx0:.2f},{-by0:.2f}) mm, "
               f"min_margin={margin:.2f} mm, layers={len(files)}, hang_hole={name in HANG}", flush=True)
-    if not only:
-        cols, cell = 6, 500
+    if only and not sheet_name:
+        return bad
+    if previews:
+        cols, cell = (5 if sheet_name else 6), 500
         rows = -(-len(previews) // cols)
         sheet = Image.new("RGB", (cell * cols, cell * rows), (240, 236, 232))
         for i, p in enumerate(previews):
             sheet.paste(p.resize((cell, cell), Image.LANCZOS), ((i % cols) * cell, (i // cols) * cell))
-        sheet.save(OUT / "backings-contact-sheet.png")
+        sheet.save(OUT / (sheet_name or "backings-contact-sheet.png"))
     return bad
 
 
 if __name__ == "__main__":
-    sys.exit(1 if main(set(sys.argv[1:])) else 0)
+    args = sys.argv[1:]
+    sheet = next((a.split("=", 1)[1] for a in args if a.startswith("--sheet=")), None)
+    names = {a for a in args if not a.startswith("--")}
+    sys.exit(1 if main(names, sheet) else 0)
