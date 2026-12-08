@@ -114,7 +114,7 @@ def centred(geom, ref):
 def jobs():
     """(الاسم، ملفات الطبقات من الأسفل إلى الأعلى)."""
     out = []
-    for folder in (HERE, HERE / "v2", HERE / "v3"):
+    for folder in (HERE, HERE / "v2", HERE / "v3", HERE / "v4"):
         for svg in sorted(folder.glob("misk-frame-*mm.svg")):
             name = re.sub(r"^misk-frame-|-\d+mm$", "", svg.stem)
             if "-layer" in name:
